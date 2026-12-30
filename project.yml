@@ -1,0 +1,99 @@
+# XcodeGen 工程定义。CI 里 brew install xcodegen 后运行 xcodegen generate 生成 .xcodeproj。
+# bundle id 是占位符 com.zhen.watchcontainer，可改成自己的（改了记得同步改
+# Shared/ConfigStore.swift 里的 appGroupId 和三个 .entitlements 文件）。
+name: WatchContainer
+options:
+  bundleIdPrefix: com.zhen
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+
+targets:
+  # iOS 伴侣 App：极简说明页，内嵌 watch App
+  WatchContainer:
+    type: application
+    platform: iOS
+    sources:
+      - iOSApp
+      - Shared
+    entitlements:
+      path: iOSApp/WatchContainer.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zhen.watchcontainer
+    info:
+      path: iOSApp/Info.plist
+      properties:
+        CFBundleDisplayName: 我的助理
+        UILaunchStoryboardName: ""
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhen.watchcontainer
+        TARGETED_DEVICE_FAMILY: "1,2"
+    dependencies:
+      - target: WatchContainerWatch
+        embed: true
+
+  # watchOS 容器 App：渲染器本体，内嵌小组件扩展
+  WatchContainerWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - WatchApp
+      - Shared
+    entitlements:
+      path: WatchApp/WatchContainerWatch.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zhen.watchcontainer
+    info:
+      path: WatchApp/Info.plist
+      properties:
+        CFBundleDisplayName: 我的助理
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.zhen.watchcontainer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhen.watchcontainer.watchkitapp
+    dependencies:
+      - target: WatchWidget
+        embed: true
+
+  # WidgetKit 小组件扩展（watchOS complications）
+  WatchWidget:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - Widget
+      - Shared
+    entitlements:
+      path: Widget/WatchWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.zhen.watchcontainer
+    info:
+      path: Widget/Info.plist
+      properties:
+        CFBundleDisplayName: 我的助理
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.zhen.watchcontainer.watchkitapp.widget
+
+schemes:
+  WatchContainer:
+    build:
+      targets:
+        WatchContainer: all
+    run:
+      config: Debug
+    archive:
+      config: Release
