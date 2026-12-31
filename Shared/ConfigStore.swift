@@ -3,10 +3,24 @@ import Foundation
 import WidgetKit
 #endif
 
-/// App Group 标识。免费签名下 entitlement 可能被 AltStore 剥掉，
-/// 所有共享存储都做降级：拿不到共享容器就回退 App 自己的目录 / standard。
+/// App Group 标识，按重签规则动态推导，不写死。
+/// WatchBridge v0.1.10 重签时把主 Bundle ID 改为
+/// com.zhen.watchcontainer.<TeamID>，并生成共享组
+/// group.com.zhen.watchcontainer.<TeamID>（见其 sideloader.rs）。
+/// 因此从自身 Bundle ID 去掉 .watchkitapp(.widget) 后缀得到主 ID，
+/// 再加 group. 前缀：原包得到 group.com.zhen.watchcontainer，
+/// 重签后得到实际授权的共享组。Watch App 与 Widget 推导结果一致。
+/// 免费签名下 entitlement 仍可能被剥掉，所有共享存储都做降级：
+/// 拿不到共享容器就回退 App 自己的目录 / standard。
 enum SharedStorage {
-    static let appGroupId = "group.com.zhen.watchcontainer"
+    static var appGroupId: String {
+        var mainId = Bundle.main.bundleIdentifier ?? "com.zhen.watchcontainer"
+        for suffix in [".watchkitapp.widget", ".watchkitapp"] where mainId.hasSuffix(suffix) {
+            mainId = String(mainId.dropLast(suffix.count))
+            break
+        }
+        return "group." + mainId
+    }
 
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroupId) ?? .standard
