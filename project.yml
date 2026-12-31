@@ -29,7 +29,7 @@ targets:
     info:
       path: iOSApp/Info.plist
       properties:
-        CFBundleDisplayName: 我的助理
+        CFBundleDisplayName: Assistant
         UILaunchStoryboardName: ""
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -57,7 +57,7 @@ targets:
     info:
       path: WatchApp/Info.plist
       properties:
-        CFBundleDisplayName: 我的助理
+        CFBundleDisplayName: Assistant
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.zhen.watchcontainer
         CFBundleURLTypes:
@@ -87,7 +87,7 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleDisplayName: 我的助理
+        CFBundleDisplayName: Assistant
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:
