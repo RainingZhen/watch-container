@@ -37,6 +37,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhen.watchcontainer
         TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: WatchContainerWatch
         embed: true
@@ -59,9 +60,14 @@ targets:
         CFBundleDisplayName: 我的助理
         WKApplication: true
         WKCompanionAppBundleIdentifier: com.zhen.watchcontainer
+        CFBundleURLTypes:
+          - CFBundleURLName: com.zhen.watchcontainer
+            CFBundleURLSchemes:
+              - watchcontainer
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.zhen.watchcontainer.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: WatchWidget
         embed: true

@@ -122,3 +122,13 @@
    `Shared/ConfigStore.swift` 的 `appGroupId` 和三个 entitlements 文件里的 group id。
 5. 本项目代码在 Linux 上编写、未在本机编译验证（无 Swift 工具链），
    第一次 CI 构建就是第一次真编译；如果 Actions 报错，把日志发给 Muse 修。
+
+## 正式版（v2，2026-12-31）
+十页：负一屏 / 抢票倒计时（雪夜高铁彩绘）/ 护肤打卡 / Codex / 快捷按钮 /
+取快递 / 天气 / 说给 Muse / 做饭 SOP / Muse 待办。
+在线更新：modules.json 带 version+changelog，三种模式（自动/手动确认/混合，默认混合），
+负一屏可检查更新，结构变化在手动/混合模式下等确认；离线用缓存。
+小组件：抢票倒计时（圆形/长条/角落/内联）、待办（圆形/长条）、护肤环、Codex 角落，
+点小组件深链进对应页。Siri：打开待办 / 说给 Muse / 抢票倒计时。
+双向通道：按钮与语音经 GitHub Issue 发出，token 在手表设置里自己填（不硬编码）；
+没填 token 时动作进本地队列。Live Activities 本版未包含（二期，需 iOS 小组件扩展 target）。
