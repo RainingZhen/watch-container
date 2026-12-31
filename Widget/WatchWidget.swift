@@ -94,6 +94,14 @@ struct CountdownWidgetView: View {
     }
 }
 
+#if os(watchOS)
+private let countdownFamilies: [WidgetFamily] = [.accessoryCircular, .accessoryRectangular, .accessoryCorner, .accessoryInline]
+private let codexFamilies: [WidgetFamily] = [.accessoryCorner, .accessoryCircular]
+#else
+private let countdownFamilies: [WidgetFamily] = [.accessoryCircular, .accessoryRectangular, .accessoryInline]
+private let codexFamilies: [WidgetFamily] = [.accessoryCircular]
+#endif
+
 struct CountdownWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "CountdownWidget", provider: AssistantProvider()) { entry in
@@ -102,8 +110,7 @@ struct CountdownWidget: Widget {
         }
         .configurationDisplayName("抢票倒计时")
         .description("抢票天数与实时倒计时，点进倒计时页")
-        .supportedFamilies([.accessoryCircular, .accessoryRectangular,
-                            .accessoryCorner, .accessoryInline])
+        .supportedFamilies(countdownFamilies)
     }
 }
 
@@ -219,7 +226,7 @@ struct CodexWidget: Widget {
         }
         .configurationDisplayName("Codex 状态")
         .description("额度重置盯守状态，点进 Codex 页")
-        .supportedFamilies([.accessoryCorner, .accessoryCircular])
+        .supportedFamilies(codexFamilies)
     }
 }
 
