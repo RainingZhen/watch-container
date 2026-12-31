@@ -150,25 +150,27 @@ struct PageOrderView: View {
     @EnvironmentObject var store: ConfigStore
     @Environment(\.dismiss) private var dismiss
     @State private var rest: [PageConfig] = []
-    @State private var editMode: EditMode = .inactive
 
     var body: some View {
         VStack(spacing: 8) {
             Text("页面顺序").font(.headline)
-            Text("拖动排序，负一屏固定第一")
+            Text("上下按钮排序，负一屏固定第一")
                 .font(.caption2).foregroundStyle(.secondary)
             List {
                 if let glance = store.config.pages.first(where: { $0.type == "glance" }) {
                     Label("\(glance.title)（固定）", systemImage: "pin.fill")
                         .foregroundStyle(.secondary)
                 }
-                ForEach(rest) { page in
-                    Label(page.title, systemImage: page.symbolName)
+                ForEach(Array(rest.enumerated()), id: \.element.id) { index, page in
+                    HStack {
+                        Label(page.title, systemImage: page.symbolName)
+                        Spacer()
+                        Button { move(index, -1) } label: { Image(systemName: "chevron.up") }
+                            .disabled(index == 0)
+                        Button { move(index, 1) } label: { Image(systemName: "chevron.down") }
+                            .disabled(index == rest.count - 1)
+                    }
                 }
-                .onMove { from, to in rest.move(fromOffsets: from, toOffset: to) }
-            }
-            Button(editMode == .active ? "停止拖动" : "拖动排序") {
-                editMode = editMode == .active ? .inactive : .active
             }
             Button("完成") {
                 store.savePageOrder(rest.map(\.id))
@@ -178,10 +180,16 @@ struct PageOrderView: View {
             .buttonStyle(PressableStyle())
             .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
         }
-        .environment(\.editMode, $editMode)
         .onAppear {
             rest = store.orderedPages.filter { $0.type != "glance" }
         }
+    }
+
+    private func move(_ index: Int, _ delta: Int) {
+        let target = index + delta
+        guard rest.indices.contains(index), rest.indices.contains(target) else { return }
+        rest.swapAt(index, target)
+        WKInterfaceDevice.current().play(.click)
     }
 }
 
