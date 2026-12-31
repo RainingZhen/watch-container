@@ -23,7 +23,6 @@ jobs:
             -project WatchContainer.xcodeproj \
             -scheme WatchContainer \
             -configuration Release \
-            -sdk iphoneos \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
