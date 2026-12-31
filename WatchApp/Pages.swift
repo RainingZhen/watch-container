@@ -1,0 +1,550 @@
+import SwiftUI
+import WatchKit
+
+/// 按 page.type 分发渲染。未知 type 占位不崩。
+struct PageView: View {
+    @EnvironmentObject var store: ConfigStore
+    let page: PageConfig
+    @Binding var selection: Int
+    @Binding var cookStepIndex: Int
+
+    var body: some View {
+        switch page.type {
+        case "glance":
+            GlanceView(selection: $selection)
+        case "countdown":
+            CountdownView(page: page)
+        case "skincare":
+            SkincareView(page: page)
+        case "codex", "weather":
+            InfoRowsView(page: page)
+        case "actions":
+            ActionsView(page: page)
+        case "parcel":
+            ParcelView(page: page)
+        case "voice":
+            VoiceView(page: page)
+        case "cooking":
+            CookingView(page: page, stepIndex: $cookStepIndex)
+        case "todo":
+            TodoView(page: page)
+        default:
+            VStack(spacing: 8) {
+                Image(systemName: "questionmark.circle")
+                Text("\(page.title) 需要升级壳子才能显示")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            .padding()
+        }
+    }
+
+    func jump(toType type: String) {
+        if let index = store.orderedPages.firstIndex(where: { $0.type == type }) {
+            selection = index
+        }
+    }
+}
+
+// MARK: - 负一屏
+
+struct GlanceView: View {
+    @EnvironmentObject var store: ConfigStore
+    @Binding var selection: Int
+    @State private var showOrder = false
+    @State private var showSettings = false
+
+    private var countdownPage: PageConfig? { store.config.page(type: "countdown") }
+    private var todoPage: PageConfig? { store.config.page(type: "todo") }
+    private var skincarePage: PageConfig? { store.config.page(type: "skincare") }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(context.date, format: .dateTime.hour().minute())
+                            .font(.system(size: 54, weight: .heavy))
+                            .monospacedDigit()
+                        Text(context.date, format: .dateTime.month().day().weekday())
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
+                // 抢票倒计时主卡（16 天是抢票，不是回家）
+                Button { jump(toType: "countdown") } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label(countdownPage?.title ?? "抢票倒计时", systemImage: "tram.fill")
+                                .font(.headline)
+                            Text(countdownPage?.subtitle ?? "")
+                                .font(.caption2).opacity(0.85)
+                        }
+                        Spacer()
+                        Text("\(countdownPage?.daysRemaining ?? 0) 天")
+                            .font(.title3.bold()).monospacedDigit()
+                    }
+                    .padding(14)
+                    .background(
+                        LinearGradient(colors: [Color(red: 0.23, green: 0.23, blue: 0.56),
+                                                Color(red: 0.35, green: 0.34, blue: 0.84)],
+                                       startPoint: .leading, endPoint: .trailing),
+                        in: RoundedRectangle(cornerRadius: 24))
+                }
+                .buttonStyle(PressableStyle())
+
+                glanceRow(icon: "checklist", title: "Muse 待办",
+                          value: todoPage.map { "\(LocalState.remainingCount(page: $0)) 件" } ?? "") {
+                    jump(toType: "todo")
+                }
+                glanceRow(icon: "sparkles", title: "护肤打卡",
+                          value: skincarePage.map {
+                              "\(LocalState.checkedCount(page: $0))/\(($0.items ?? []).count)"
+                          } ?? "") {
+                    jump(toType: "skincare")
+                }
+                glanceRow(icon: "bolt.fill", title: "Codex 重置", value: "盯守中") {
+                    jump(toType: "codex")
+                }
+
+                if let pending = store.pendingConfig {
+                    Button {
+                        store.applyPendingUpdate()
+                        WKInterfaceDevice.current().play(.success)
+                    } label: {
+                        Label("更新到 v\(pending.version)", systemImage: "arrow.down.circle.fill")
+                            .font(.footnote.bold())
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 9)
+                            .background(Color.green.opacity(0.25), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+
+                HStack(spacing: 8) {
+                    smallButton(icon: "arrow.up.arrow.down", title: "页面顺序") {
+                        showOrder = true
+                    }
+                    smallButton(icon: "arrow.triangle.2.circlepath",
+                                title: store.isChecking ? "检查中…" : "检查更新") {
+                        Task { await store.checkForUpdate(manual: true) }
+                    }
+                    smallButton(icon: "gearshape", title: "设置") {
+                        showSettings = true
+                    }
+                }
+                if !store.statusText.isEmpty {
+                    Text(store.statusText)
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 36) // 给底部胶囊留间距
+            }
+            .padding(.horizontal, 6)
+        }
+        .sheet(isPresented: $showOrder) { PageOrderView() }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+    }
+
+    private func jump(toType type: String) {
+        if let index = store.orderedPages.firstIndex(where: { $0.type == type }) {
+            selection = index
+        }
+    }
+
+    private func glanceRow(icon: String, title: String, value: String,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Label(title, systemImage: icon)
+                Spacer()
+                Text(value).bold().monospacedDigit()
+            }
+            .padding(.vertical, 11)
+            .padding(.horizontal, 6)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+            }
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    private func smallButton(icon: String, title: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.caption2)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14)
+                    .stroke(Color.white.opacity(0.12), lineWidth: 1))
+        }
+        .buttonStyle(PressableStyle())
+    }
+}
+
+// MARK: - 彩绘页（抢票倒计时 / 护肤）
+
+struct ArtBackground: View {
+    let imageName: String?
+    var body: some View {
+        ZStack {
+            if let imageName {
+                Image(imageName)
+                    .resizable()
+                    .scaledToFill()
+            }
+            LinearGradient(colors: [.clear, .black.opacity(0.78)],
+                           startPoint: .center, endPoint: .bottom)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct CountdownView: View {
+    let page: PageConfig
+    @State private var reminded = LocalState.flag("railReminderSet")
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            ArtBackground(imageName: page.image)
+            VStack(alignment: .leading, spacing: 8) {
+                Label(page.title, systemImage: page.symbolName)
+                    .font(.headline)
+                Text("\(page.daysRemaining ?? 0) 天")
+                    .font(.system(size: 52, weight: .heavy)).monospacedDigit()
+                Text(page.subtitle ?? "").font(.footnote)
+                if let body = page.body {
+                    Text(body).font(.caption2).opacity(0.85)
+                }
+                if reminded {
+                    // 点后按钮消失，变成同宽半透明小字胶囊
+                    Label("已设置提醒 · 1月15日 15:00", systemImage: "checkmark")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color.black.opacity(0.45), in: Capsule())
+                        .overlay(Capsule().stroke(Color.white.opacity(0.18), lineWidth: 1))
+                        .transition(.opacity)
+                } else {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.26)) { reminded = true }
+                        LocalState.setFlag(true, key: "railReminderSet")
+                        WKInterfaceDevice.current().play(.success)
+                    } label: {
+                        Label("提醒我", systemImage: "bell.fill")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.94), in: Capsule())
+                            .foregroundStyle(.black)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .transition(.opacity)
+                }
+                Spacer(minLength: 40)
+            }
+            .padding(.horizontal, 10)
+        }
+    }
+}
+
+struct SkincareView: View {
+    let page: PageConfig
+    @State private var checked: [String: Bool] = [:]
+
+    private var doneCount: Int { checked.values.filter { $0 }.count }
+    private var total: Int { (page.items ?? []).count }
+
+    var body: some View {
+        ZStack(alignment: .bottomLeading) {
+            ArtBackground(imageName: page.image)
+            VStack(alignment: .leading, spacing: 8) {
+                Label(page.title, systemImage: page.symbolName).font(.headline)
+                Text("\(doneCount)/\(total)")
+                    .font(.system(size: 40, weight: .heavy)).monospacedDigit()
+                ForEach(page.items ?? []) { item in
+                    let isDone = checked[item.id] ?? false
+                    Button {
+                        let newValue = !isDone
+                        checked[item.id] = newValue
+                        LocalState.setChecked(newValue, pageId: page.id, itemId: item.id)
+                        WKInterfaceDevice.current().play(newValue ? .success : .click)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(isDone
+                                    ? Color(red: 0.35, green: 0.34, blue: 0.84)
+                                    : Color.white.opacity(0.6))
+                            Text(item.title)
+                            Spacer()
+                        }
+                        .padding(.vertical, 10)
+                        .padding(.horizontal, 12)
+                        .background(Color.black.opacity(0.5),
+                                    in: RoundedRectangle(cornerRadius: 16))
+                        .opacity(isDone ? 0.6 : 1)
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+                Text(doneCount == total && total > 0
+                     ? "今日护肤全完成" : "还剩 \(total - doneCount) 项 · 点一项完成一项")
+                    .font(.caption2).opacity(0.9)
+                Spacer(minLength: 36)
+            }
+            .padding(.horizontal, 8)
+        }
+        .onAppear {
+            for item in page.items ?? [] {
+                checked[item.id] = LocalState.isChecked(pageId: page.id, itemId: item.id)
+            }
+        }
+    }
+}
+
+// MARK: - 信息行页（Codex / 天气）
+
+struct InfoRowsView: View {
+    let page: PageConfig
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(page.title, systemImage: page.symbolName).font(.title3.bold())
+                if let subtitle = page.subtitle {
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(page.rows ?? []) { row in
+                    HStack {
+                        Text(row.label).foregroundStyle(.secondary)
+                        Spacer()
+                        Text(row.value).bold()
+                    }
+                    .padding(.vertical, 10)
+                    .padding(.horizontal, 6)
+                    .overlay(alignment: .bottom) {
+                        Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
+                    }
+                }
+                if let body = page.body {
+                    Text(body).font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 36)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+}
+
+// MARK: - 快捷按钮
+
+struct ActionsView: View {
+    @EnvironmentObject var store: ConfigStore
+    let page: PageConfig
+    @State private var status = "结果 Bark 推回手表"
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(page.title, systemImage: page.symbolName).font(.title3.bold())
+                if let subtitle = page.subtitle {
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
+                          spacing: 10) {
+                    ForEach(page.actions ?? []) { action in
+                        Button {
+                            status = "已发送：\(action.title)，处理中…"
+                            WKInterfaceDevice.current().play(.click)
+                            Task {
+                                let sent = await ChannelService.shared.send(
+                                    action: action.id, payload: action.title, store: store)
+                                status = sent
+                                    ? "\(action.title)：已发出，办完震动告诉你"
+                                    : "\(action.title)：已排队（等 token/网络）"
+                            }
+                        } label: {
+                            VStack(spacing: 8) {
+                                Image(systemName: action.symbolName)
+                                    .font(.title3)
+                                Text(action.title).font(.footnote.bold())
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(Color.white.opacity(0.08),
+                                        in: RoundedRectangle(cornerRadius: 22))
+                            .overlay(RoundedRectangle(cornerRadius: 22)
+                                .stroke(Color.white.opacity(0.13), lineWidth: 1))
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
+                }
+                Text(status).font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 36)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+}
+
+// MARK: - 取快递
+
+struct ParcelView: View {
+    @EnvironmentObject var store: ConfigStore
+    let page: PageConfig
+    @State private var done = LocalState.flag("parcelDone")
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(page.title, systemImage: page.symbolName).font(.title3.bold())
+                Text(page.location ?? page.subtitle ?? "")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Text(page.code ?? "暂无取件码")
+                    .font(.system(size: 44, weight: .heavy)).monospacedDigit()
+                if let detail = page.detail {
+                    Text(detail).font(.footnote)
+                }
+                if done {
+                    Label("已取件 · 已同步", systemImage: "checkmark")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(Color.white.opacity(0.08), in: Capsule())
+                        .transition(.opacity)
+                } else {
+                    Button {
+                        withAnimation(.easeOut(duration: 0.26)) { done = true }
+                        LocalState.setFlag(true, key: "parcelDone")
+                        WKInterfaceDevice.current().play(.success)
+                        Task { await ChannelService.shared.send(
+                            action: "parcel-done",
+                            payload: page.code ?? "", store: store) }
+                    } label: {
+                        Text("取完了")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.94), in: Capsule())
+                            .foregroundStyle(.black)
+                    }
+                    .buttonStyle(PressableStyle())
+                    .transition(.opacity)
+                }
+                if let body = page.body {
+                    Text(body).font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 36)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+}
+
+// MARK: - 说给 Muse（听写输入）
+
+struct VoiceView: View {
+    @EnvironmentObject var store: ConfigStore
+    let page: PageConfig
+    @State private var draft = ""
+    @State private var status = "点输入框说话，发送后我后台处理"
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(page.title, systemImage: page.symbolName).font(.title3.bold())
+                if let subtitle = page.subtitle {
+                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                // watchOS 点输入框弹出系统听写/键盘
+                TextField("点这里说话…", text: $draft)
+                Button {
+                    let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { return }
+                    draft = ""
+                    status = "已发送，后台处理中，办完震动告诉你"
+                    WKInterfaceDevice.current().play(.success)
+                    Task {
+                        let sent = await ChannelService.shared.send(
+                            action: "voice", payload: text, store: store)
+                        if !sent { status = "已排队（等 token/网络），不会丢" }
+                    }
+                } label: {
+                    Label("发送给 Muse", systemImage: "paperplane.fill")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(red: 0.35, green: 0.34, blue: 0.84),
+                                    in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
+                Text(status).font(.caption2).foregroundStyle(.secondary)
+                Spacer(minLength: 36)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+}
+
+// MARK: - 做饭 SOP（一页一步，表冠下一步）
+
+struct CookingView: View {
+    let page: PageConfig
+    @Binding var stepIndex: Int
+
+    private var steps: [CookStep] { page.steps ?? [] }
+    private var index: Int {
+        steps.isEmpty ? 0 : min(max(0, stepIndex), steps.count - 1)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(page.title, systemImage: page.symbolName).font(.title3.bold())
+                if let subtitle = page.subtitle {
+                    Text(subtitle).font(.caption2).foregroundStyle(.secondary)
+                }
+                if steps.indices.contains(index) {
+                    Text("第 \(index + 1) / \(steps.count) 步")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    ProgressView(value: Double(index + 1),
+                                 total: Double(max(steps.count, 1)))
+                        .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
+                    Text(steps[index].title)
+                        .font(.title2.bold())
+                    if let note = steps[index].note {
+                        Text(note).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    HStack(spacing: 10) {
+                        Button {
+                            stepIndex = max(0, index - 1)
+                            WKInterfaceDevice.current().play(.click)
+                        } label: {
+                            Label("上一步", systemImage: "chevron.left")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .disabled(index == 0)
+                        Button {
+                            stepIndex = min(steps.count - 1, index + 1)
+                            WKInterfaceDevice.current().play(.click)
+                        } label: {
+                            Label("下一步", systemImage: "chevron.right")
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 11)
+                                .background(Color(red: 0.35, green: 0.34, blue: 0.84),
+                                            in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                        .disabled(index >= steps.count - 1)
+                    }
+                }
+                if let body = page.body {
+                    Text(body).font(.caption2).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 36)
+            }
+            .padding(.horizontal, 6)
+        }
+    }
+}
