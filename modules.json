@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "changelog": "十页正式版：负一屏/抢票倒计时/护肤/Codex/快捷按钮/取快递/天气/说给 Muse/做饭 SOP/待办",
+  "version": 3,
+  "changelog": "在线更新实测：Codex 第六次重置已落地，手表 App 已装机",
   "title": "我的助理",
   "pages": [
     {
@@ -55,11 +55,11 @@
       "rows": [
         {
           "label": "上次重置",
-          "value": "12月30日 09:37"
+          "value": "1月1日 09:00"
         },
         {
           "label": "状态",
-          "value": "近期最后一次"
+          "value": "第六次已落地"
         },
         {
           "label": "下次检查",
