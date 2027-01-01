@@ -78,18 +78,19 @@ struct RootView: View {
     }
 
     /// 刻度直接读取当前页或步骤。滑动、点按和深链都不会留下过期的表冠位置。
-    private var crownPosition: Binding<Int> {
+    private var crownPosition: Binding<Double> {
         let cooking = currentType == "cooking"
         let position = cooking ? $cookStepIndex : $selection
         let count = crownCount
         return Binding(get: {
             // 原生滚动页无刻度，线上删页或删步骤时也不传入越界值。
-            min(position.wrappedValue, max(0, count - 1))
+            Double(min(position.wrappedValue, max(0, count - 1)))
         }, set: { value in
             // 切到另一种表冠模式后，忽略上一种模式尚未结束的回调。
             guard cooking == (currentType == "cooking"),
-                  crownCount > 1, (0..<crownCount).contains(value) else { return }
-            position.wrappedValue = value
+                  crownCount > 1, value.isFinite,
+                  (0...Double(crownCount - 1)).contains(value) else { return }
+            position.wrappedValue = Int(value.rounded())
         })
     }
 
@@ -111,7 +112,7 @@ struct RootView: View {
                 .focusable(crownCount > 1)
                 .focused($crownFocused)
                 .digitalCrownRotation(
-                    detent: crownPosition, from: 0, through: max(1, crownCount - 1),
+                    detent: crownPosition, from: 0, through: Double(max(1, crownCount - 1)),
                     by: 1, sensitivity: .medium, isContinuous: false,
                     isHapticFeedbackEnabled: currentType == "cooking"
                 )
