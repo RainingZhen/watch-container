@@ -78,7 +78,7 @@ struct TodoView: View {
                     }
                 }
                 .listStyle(.plain)
-                .environment(\.defaultMinListRowHeight, 40)
+                .environment(\.defaultMinListRowHeight, 36)
                 .clipped()
                 .padding(.bottom, layout.capsuleClearanceValue)
             }
@@ -138,9 +138,9 @@ struct TodoView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, layout.spacingValue * 0.5)
+            .padding(.vertical, layout.spacingValue * 0.3)
             .padding(.horizontal, 7)
-            .frame(minHeight: 40)
+            .frame(minHeight: 36)
             .background(Color(red: 0.11, green: 0.11, blue: 0.19),
                         in: RoundedRectangle(cornerRadius: layout.radius(18)))
             .opacity(isDone ? 0.55 : 1)

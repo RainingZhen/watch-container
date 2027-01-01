@@ -382,7 +382,7 @@ struct SkincareView: View {
             }
             .padding(.horizontal, 3)
             .padding(.vertical, layout.spacingValue * 0.6)
-            .frame(maxWidth: .infinity, minHeight: 46)
+            .frame(maxWidth: .infinity, minHeight: 56)
             .background(Color.black.opacity(0.62),
                         in: RoundedRectangle(cornerRadius: layout.radius(15)))
             .overlay(RoundedRectangle(cornerRadius: layout.radius(15))
@@ -610,26 +610,22 @@ struct CookingView: View {
     var body: some View {
         FittedPage {
             VStack(alignment: .leading, spacing: layout.spacingValue * 0.55) {
-                HStack(spacing: layout.spacingValue) {
-                    Label(page.title, systemImage: page.symbolName)
-                        .font(layout.titleFont(16))
-                        .lineLimit(1).minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
-                    if !steps.isEmpty {
-                        Text("\(index + 1)/\(steps.count)")
-                            .font(layout.font(13, .bold)).monospacedDigit()
-                            .fixedSize()
-                    }
-                }
-                .watchHeading()
+                Label(page.title, systemImage: page.symbolName)
+                    .font(layout.titleFont(16))
+                    .watchHeading()
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if steps.indices.contains(index) {
-                    ProgressView(value: Double(index + 1),
-                                 total: Double(max(steps.count, 1)))
-                        .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
+                    HStack(spacing: layout.spacingValue) {
+                        ProgressView(value: Double(index + 1),
+                                     total: Double(max(steps.count, 1)))
+                            .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
+                        Text("\(index + 1)/\(steps.count)")
+                            .font(layout.font(13, .bold)).monospacedDigit()
+                            .fixedSize()
+                    }
                     Text(steps[index].title)
                         .font(layout.titleFont(20, .bold))
                         .fixedSize(horizontal: false, vertical: true)
