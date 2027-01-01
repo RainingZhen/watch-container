@@ -27,7 +27,8 @@ struct TodoPreview: View {
                             .lineLimit(1).minimumScaleFactor(0.65)
                     }
                     .frame(width: 25, height: 25)
-                    Text(page.title).font(layout.titleFont(14))
+                    Text(page.title == "Muse 待办" ? "待办" : page.title)
+                        .font(layout.titleFont(14)).lineLimit(1).minimumScaleFactor(0.72)
                     Spacer(minLength: 0)
                     Text("\(done)/\(items.count)")
                         .font(layout.font(12, .bold)).monospacedDigit()

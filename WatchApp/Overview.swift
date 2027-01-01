@@ -48,11 +48,12 @@ struct GlanceView: View {
                     .disabled(store.isChecking)
                     tool("设置", "gearshape.fill", settings)
                 }
-                if !store.statusText.isEmpty {
-                    Text(store.statusText).font(layout.font(10)).lineLimit(1)
-                        .minimumScaleFactor(0.72).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
+                Group {
+                    if store.statusText.isEmpty { Label("左滑收起", systemImage: "chevron.left") }
+                    else { Text(store.statusText) }
                 }
+                .font(layout.font(10)).lineLimit(1).minimumScaleFactor(0.72)
+                .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 16)
             }
             .padding(.top, 12).padding(.bottom, 14)
             .padding(.leading, 12).padding(.trailing, 10)

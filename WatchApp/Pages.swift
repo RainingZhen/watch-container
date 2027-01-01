@@ -376,9 +376,11 @@ struct VoiceView: View {
     @State private var status = "只存手表，逐条确认后发送"
     @State private var showOutbox = false
 
+    private var empty: Bool { draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     var body: some View {
         FittedPage {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
+            VStack(alignment: .leading, spacing: min(layout.spacingValue * 0.8, 7)) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont()).watchHeading()
                 TextField("说点什么…", text: $draft).privacySensitive()
                 Button {
@@ -389,12 +391,20 @@ struct VoiceView: View {
                 } label: {
                     Label("存入发件箱", systemImage: "tray.and.arrow.down.fill")
                         .font(layout.font(14, .semibold))
+                        .foregroundStyle(empty ? Color.white.opacity(0.5) : Color.white)
+                        .frame(maxWidth: .infinity, minHeight: 35)
+                        .background(empty ? Color.white.opacity(0.10) : Color.indigo, in: Capsule())
                 }
-                .tint(.indigo)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(PressableStyle()).disabled(empty)
+                Button { showOutbox = true } label: {
+                    Label("查看发件箱", systemImage: "tray.full.fill")
+                        .font(layout.font(13, .semibold)).foregroundStyle(.mint)
+                        .frame(maxWidth: .infinity, minHeight: 35)
+                        .background(Color.mint.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(PressableStyle())
                 Text(status).font(layout.font(11)).foregroundStyle(.secondary)
-                Button("查看发件箱") { showOutbox = true }
-                    .font(layout.font(13, .semibold)).tint(.mint)
+                    .lineLimit(1).minimumScaleFactor(0.74).frame(maxWidth: .infinity)
             }
         }
         .sheet(isPresented: $showOutbox) { NavigationStack { OutboxView() } }
