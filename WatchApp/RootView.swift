@@ -18,6 +18,13 @@ struct FixedBackground: View {
     }
 }
 
+/// 排版常量：底部三点胶囊占位高度，各页内容底部至少留这么多，防遮挡。
+/// 胶囊视觉高约 18pt、距底 6pt，但点击热区高 44pt，
+/// 内容需避开整个热区，故留白 = 44 + 6。
+enum Layout {
+    static let capsuleClearance: CGFloat = 50
+}
+
 /// 按钮按压缩放样式（所有按钮统一反馈）。
 struct PressableStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
@@ -39,7 +46,7 @@ struct RootView: View {
         pages.indices.contains(selection) ? pages[selection].type : ""
     }
 
-    var body: some View {
+    private var content: some View {
         ZStack {
             FixedBackground()
             TabView(selection: $selection) {
@@ -50,31 +57,42 @@ struct RootView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            VStack {
-                Spacer()
-                PageIndicator(selection: $selection, count: pages.count)
-                    .padding(.bottom, 2)
-            }
         }
-        .focusable(true)
-        .focused($crownFocused)
-        .digitalCrownRotation($crownValue, from: -100, through: 100, by: 1,
-                              sensitivity: .medium, isContinuous: false)
-        .onChange(of: crownValue) { old, new in
-            let delta = Int((new - old).rounded())
-            guard delta != 0 else { return }
+        // 胶囊挂在根视图 overlay 上：位置固定、水平居中，
+        // 不随页面滑动/滚动，在所有页面位置一致。
+        // 不 ignoresSafeArea，距安全区底部留 4pt，不被表框圆角裁切。
+        .overlay(alignment: .bottom) {
+            PageIndicator(selection: $selection, count: pages.count)
+                .padding(.bottom, 4)
+        }
+    }
+
+    var body: some View {
+        // 表冠分工（修切页混乱）：普通页不挂表冠 handler，
+        // 表冠走系统原生页内滚动（ScrollView/List），切页靠左右滑动+胶囊；
+        // 只有做饭页挂 detent 表冠走步骤。之前根视图 handler 与
+        // 各页 ScrollView 同时响应，一转表冠又滚内容又切页。
+        Group {
             if currentType == "cooking" {
-                // 做饭页表冠走步骤，不切页。
-                cookStepIndex = max(0, cookStepIndex + delta)
+                content
+                    .focusable(true)
+                    .focused($crownFocused)
+                    .digitalCrownRotation($crownValue, from: -100, through: 100, by: 1,
+                                          sensitivity: .medium, isContinuous: false)
+                    .onChange(of: crownValue) { old, new in
+                        let delta = Int((new - old).rounded())
+                        guard delta != 0 else { return }
+                        cookStepIndex = max(0, cookStepIndex + delta)
+                    }
             } else {
-                selection = min(max(0, selection + delta), max(0, pages.count - 1))
+                content
             }
         }
         .onChange(of: selection) { _, _ in
             WKInterfaceDevice.current().play(.click)
+            if currentType == "cooking" { crownFocused = true }
         }
         .onAppear {
-            crownFocused = true
             if let pending = UserDefaults.standard.string(forKey: "pendingPageId"),
                let index = pages.firstIndex(where: { $0.id == pending }) {
                 selection = index
@@ -109,21 +127,25 @@ struct PageIndicator: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             ForEach(0..<3, id: \.self) { i in
                 Circle()
                     .fill(Color.white.opacity(i == activeDot ? 1 : 0.45))
-                    .frame(width: 7, height: 7)
+                    .frame(width: 6, height: 6)
                     .scaleEffect(i == activeDot ? 1.4 : 1)
                     .animation(.easeOut(duration: 0.15), value: activeDot)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
         .scaleEffect(dragging ? 1.12 : 1)
-        .gesture(
+        // 点击热区放大到 120×44（视觉胶囊不变），整块可点可拖；
+        // 高优先级手势，不被 TabView 分页滑动吞掉。
+        .frame(width: 120, height: 44)
+        .contentShape(Rectangle())
+        .highPriorityGesture(
             DragGesture(minimumDistance: 0)
                 .onChanged { value in
                     if !dragging {
@@ -132,14 +154,23 @@ struct PageIndicator: View {
                     }
                     let dx = value.translation.width
                     dragDirection = dx > 4 ? 1 : (dx < -4 ? -1 : 0)
+                    // 拖动逐页：每约 26pt 一页，跨页震动由 selection 变化触发
                     let target = startSelection + Int((dx / 26).rounded())
                     selection = min(max(0, target), max(0, count - 1))
                 }
                 .onEnded { value in
                     let dx = abs(value.translation.width)
+                    let dy = abs(value.translation.height)
                     dragging = false
-                    dragDirection = 0
-                    if dx < 6 { selection = 0 } // 点击回负一屏
+                    dragDirection = 0 // 松手实心点回中
+                    if dx < 6 && dy < 10 {
+                        // 小位移 = 点按，回负一屏
+                        if selection == 0 {
+                            WKInterfaceDevice.current().play(.click)
+                        } else {
+                            withAnimation(.easeOut(duration: 0.2)) { selection = 0 }
+                        }
+                    }
                 }
         )
     }
@@ -152,33 +183,51 @@ struct PageOrderView: View {
     @State private var rest: [PageConfig] = []
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text("页面顺序").font(.headline)
-            Text("上下按钮排序，负一屏固定第一")
-                .font(.caption2).foregroundStyle(.secondary)
+        // 标题压成一行、说明去掉，列表占满剩余高度，行高紧凑多露几行。
+        VStack(spacing: 4) {
+            HStack {
+                Text("页面顺序").font(.footnote.bold())
+                Spacer()
+                Button("完成") {
+                    store.savePageOrder(rest.map(\.id))
+                    WKInterfaceDevice.current().play(.success)
+                    dismiss()
+                }
+                .font(.footnote.bold())
+                .buttonStyle(PressableStyle())
+                .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
+            }
+            .padding(.horizontal, 6)
             List {
                 if let glance = store.config.pages.first(where: { $0.type == "glance" }) {
                     Label("\(glance.title)（固定）", systemImage: "pin.fill")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
                 }
                 ForEach(Array(rest.enumerated()), id: \.element.id) { index, page in
-                    HStack {
+                    HStack(spacing: 4) {
                         Label(page.title, systemImage: page.symbolName)
-                        Spacer()
-                        Button { move(index, -1) } label: { Image(systemName: "chevron.up") }
-                            .disabled(index == 0)
-                        Button { move(index, 1) } label: { Image(systemName: "chevron.down") }
-                            .disabled(index == rest.count - 1)
+                            .font(.footnote)
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 2)
+                        Button { move(index, -1) } label: {
+                            Image(systemName: "chevron.up")
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(index == 0)
+                        Button { move(index, 1) } label: {
+                            Image(systemName: "chevron.down")
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
+                        .disabled(index == rest.count - 1)
                     }
+                    .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
                 }
             }
-            Button("完成") {
-                store.savePageOrder(rest.map(\.id))
-                WKInterfaceDevice.current().play(.success)
-                dismiss()
-            }
-            .buttonStyle(PressableStyle())
-            .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
+            .listStyle(.plain)
         }
         .onAppear {
             rest = store.orderedPages.filter { $0.type != "glance" }
