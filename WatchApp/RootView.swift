@@ -217,11 +217,21 @@ struct RootView: View {
         #endif
     }
 
+    private func glanceProgress(width: CGFloat) -> CGFloat {
+        #if targetEnvironment(simulator)
+        // 预览时固定手势位置，使用和真机一样的图层、透明度、偏移及裁切。
+        if showingGlance && WatchPreview.scene == "glance-mid" { return 0.5 }
+        #endif
+        return min(1, max(0, (showingGlance ? 1 : 0) + pan.x / width))
+    }
+
     @ViewBuilder
     private func browser(_ size: CGSize) -> some View {
         let width = max(size.width, 1)
         let pulling = index == 0 && (showingGlance || pan.x > 0)
-        let progress = pulling ? min(1, max(0, (showingGlance ? 1 : 0) + pan.x / width)) : 0
+        let progress = pulling ? glanceProgress(width: width) : 0
+        // 首页的文字和页码先隐去，避免和滑入的总览信息叠在一起。
+        let backdrop = min(1, Double(progress) * 5)
         let atEnd = index == pages.count - 1 && pan.x < 0
         let shift = pulling || reduceMotion ? 0 : pan.x * (atEnd ? 0.15 : 1)
         ZStack(alignment: .leading) {
@@ -239,7 +249,7 @@ struct RootView: View {
                 GeometryReader { screen in
                     ZStack {
                         GlanceWallpaper(imageName: store.config.page(id: "rail-ticket")?.image)
-                            .opacity(Double(progress))
+                            .opacity(backdrop)
                             .allowsHitTesting(false)
                         GlanceView(jump: { id in
                             guard let target = pages.firstIndex(where: { $0.id == id }) else { return }
@@ -247,7 +257,7 @@ struct RootView: View {
                         }, order: { panel = .order }, settings: { panel = .settings })
                             .frame(width: screen.size.width, height: screen.size.height)
                             .offset(x: reduceMotion ? 0 : (progress - 1) * screen.size.width)
-                            .opacity(reduceMotion ? Double(progress) : 1)
+                            .opacity(reduceMotion ? Double(progress) : backdrop)
                             .accessibilityAction(.escape) { setGlance(false) }
                     }
                     .frame(width: screen.size.width, height: screen.size.height)
@@ -270,7 +280,7 @@ struct RootView: View {
                 .digitalCrownRotation(detent: crown, from: 0, through: Double(max(1, pages.count - 1)),
                                       by: 1, sensitivity: .low, isContinuous: false,
                                       isHapticFeedbackEnabled: false)
-                .opacity(1 - Double(progress))
+                .opacity(1 - backdrop)
                 .allowsHitTesting(canBrowse && pan.axis == .undecided)
                 .accessibilityHidden(showingGlance)
                 .accessibilityAction(named: "打开总览") {
