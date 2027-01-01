@@ -17,7 +17,12 @@ struct PagingTests {
         precondition(WatchPaging.isTap(axis: .undecided, dx: 1, dy: 1, duration: 0.12))
         precondition(!WatchPaging.isTap(axis: .horizontal, dx: 0, dy: 0, duration: 0.2))
         precondition(!WatchPaging.isTap(axis: .undecided, dx: 0, dy: 0, duration: 0.5))
+        var centers = Set<CGFloat>()
         for index in 0..<9 {
+            let compact = WatchPaging.compactDots(position: CGFloat(index), count: 9)
+            precondition(compact.count == 3)
+            precondition(compact.filter { $0.highlight == 1 }.count == 1)
+            centers.insert(compact.first { $0.highlight == 1 }!.x)
             for x in [CGFloat(50), 99, 148] {
                 func result(_ delta: CGFloat) -> Int {
                     Int(WatchPaging.scrub(index: index, delta: delta, startX: x, width: 198, count: 9).rounded())
@@ -29,6 +34,9 @@ struct PagingTests {
                 if index > 0 { precondition(result(-6) < index) }
             }
         }
+        precondition(centers.count == 9)
+        precondition(WatchPaging.compactDots(position: 0.5, count: 9)[0].highlight == 0.5)
+        precondition(WatchPaging.compactDots(position: 0, count: 1).count == 1)
         print("Page, crown and scrub checks passed")
     }
 }

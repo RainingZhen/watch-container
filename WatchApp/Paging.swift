@@ -37,4 +37,25 @@ enum WatchPaging {
         let progress = min(steps, max(abs(delta) >= 6 ? 0.51 : 0, travel / max(0.1, points - 3 / max(1, steps))))
         return CGFloat(index) + (delta < 0 ? -progress : progress)
     }
+
+    // 常态只有首、中、尾三个点。中间白点在两端之间连续移动，首尾过渡不增加第四个点。
+    struct Dot {
+        let x: CGFloat
+        let highlight: CGFloat
+    }
+
+    static func compactDots(position: CGFloat, count: Int) -> [Dot] {
+        guard count > 0 else { return [] }
+        guard count > 1 else { return [Dot(x: 0, highlight: 1)] }
+        let last = CGFloat(count - 1)
+        let p = min(last, max(0, position))
+        let left = max(0, 1 - p)
+        let right = max(0, 1 - (last - p))
+        let first = Dot(x: 0, highlight: left)
+        if count == 2 { return [first, Dot(x: 13, highlight: right)] }
+        let middle = 1 - left - right
+        let offset = min(1, max(-1, (p - last / 2) / max(1, last / 2 - 1)))
+        return [first, Dot(x: 13 + 4 * offset * middle, highlight: middle),
+                Dot(x: 26, highlight: right)]
+    }
 }

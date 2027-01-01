@@ -328,22 +328,32 @@ private struct PageIndicator: View {
     private var expanded: Bool { (scrubbing || pressed) && axis != .vertical }
 
     var body: some View {
-        let spacing: CGFloat = min(expanded ? 14.0 : 7.0, (screenWidth - 50) / CGFloat(max(1, count - 1)))
-        let cursorPosition = cursor ?? position
+        let spacing: CGFloat = min(14, (screenWidth - 50) / CGFloat(max(1, count - 1)))
+        let dots = WatchPaging.compactDots(position: position, count: count)
+        let track = expanded ? spacing * CGFloat(max(0, count - 1)) : (dots.last?.x ?? 0)
         ZStack(alignment: .leading) {
-            ForEach(0..<count, id: \.self) { i in
-                Circle().fill(.white.opacity(0.46))
-                    .frame(width: expanded ? 5 : 3.2, height: expanded ? 5 : 3.2)
-                    .frame(width: 10, height: 12)
-                    .offset(x: CGFloat(i) * spacing)
+            if expanded {
+                ForEach(0..<count, id: \.self) { i in
+                    Circle().fill(.white.opacity(0.46))
+                        .frame(width: 5, height: 5)
+                        .frame(width: 10, height: 12)
+                        .offset(x: CGFloat(i) * spacing)
+                }
+                Circle().fill(.white)
+                    .frame(width: 10, height: 10)
+                    .offset(x: max(0, min(CGFloat(count - 1), cursor ?? position)) * spacing)
+            } else {
+                ForEach(Array(dots.enumerated()), id: \.offset) { _, dot in
+                    Circle()
+                        .fill(Color.white.opacity(0.44 + 0.56 * Double(dot.highlight)))
+                        .frame(width: 5 + 2 * dot.highlight, height: 5 + 2 * dot.highlight)
+                        .frame(width: 10, height: 12)
+                        .offset(x: dot.x)
+                }
             }
-            Capsule().fill(.white)
-                .frame(width: expanded ? 10 : 7, height: expanded ? 10 : 6)
-                .frame(width: 10, height: 12)
-                .offset(x: max(0, min(CGFloat(count - 1), cursorPosition)) * spacing)
         }
-        .frame(width: 10 + spacing * CGFloat(max(0, count - 1)), height: expanded ? 27 : 17, alignment: .leading)
-        .padding(.horizontal, expanded ? 10 : 7)
+        .frame(width: 10 + track, height: expanded ? 27 : 18, alignment: .leading)
+        .padding(.horizontal, expanded ? 10 : 8)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 0.7))
         .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: expanded)
