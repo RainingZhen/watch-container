@@ -220,37 +220,46 @@ struct RootView: View {
     @ViewBuilder
     private func browser(_ size: CGSize) -> some View {
         let width = max(size.width, 1)
-        let drawerWidth = width * 0.92
         let pulling = index == 0 && (showingGlance || pan.x > 0)
-        let progress = pulling ? min(1, max(0, (showingGlance ? 1 : 0) + pan.x / drawerWidth)) : 0
+        let progress = pulling ? min(1, max(0, (showingGlance ? 1 : 0) + pan.x / width)) : 0
         let atEnd = index == pages.count - 1 && pan.x < 0
         let shift = pulling || reduceMotion ? 0 : pan.x * (atEnd ? 0.15 : 1)
         ZStack(alignment: .leading) {
             FixedBackground()
             pageStack(size: size, shift: shift, covered: progress > 0)
-                .scaleEffect(reduceMotion ? 1 : 1 - progress * 0.045)
-                .overlay(Color.black.opacity(progress * 0.32).allowsHitTesting(false))
                 .allowsHitTesting(!showingGlance && pan.axis != .horizontal)
                 .accessibilityHidden(showingGlance)
-            if showingGlance {
-                Color.clear.contentShape(Rectangle()).onTapGesture { setGlance(false) }
-                    .accessibilityHidden(true)
-            }
-            GlanceView(jump: { id in
-                guard let target = pages.firstIndex(where: { $0.id == id }) else { return }
-                withAnimation(spring) { showingGlance = false }
-                go(target, animated: false)
-            }, order: { panel = .order }, settings: { panel = .settings })
-                .frame(width: drawerWidth, height: size.height)
-                .offset(x: reduceMotion ? 0 : (progress - 1) * drawerWidth)
-                .opacity(reduceMotion ? Double(progress) : 1)
-                .allowsHitTesting(showingGlance && pan.axis != .horizontal)
-                .accessibilityHidden(!showingGlance)
-                .accessibilityAction(.escape) { setGlance(false) }
         }
         .frame(width: width, height: size.height)
         .contentShape(Rectangle())
         .clipped()
+        .overlay {
+            // 背景在原位渐变，只有总览内容跟手移动。独立覆盖安全区，保留普通页既有尺寸。
+            if index == 0 {
+                GeometryReader { screen in
+                    ZStack {
+                        GlanceWallpaper(imageName: store.config.page(id: "rail-ticket")?.image)
+                            .opacity(Double(progress))
+                            .allowsHitTesting(false)
+                        GlanceView(jump: { id in
+                            guard let target = pages.firstIndex(where: { $0.id == id }) else { return }
+                            go(target, animated: false)
+                        }, order: { panel = .order }, settings: { panel = .settings })
+                            .frame(width: screen.size.width, height: screen.size.height)
+                            .offset(x: reduceMotion ? 0 : (progress - 1) * screen.size.width)
+                            .opacity(reduceMotion ? Double(progress) : 1)
+                            .accessibilityAction(.escape) { setGlance(false) }
+                    }
+                    .frame(width: screen.size.width, height: screen.size.height)
+                    .clipped()
+                    .contentShape(Rectangle())
+                }
+                .ignoresSafeArea(.container)
+                .allowsHitTesting(showingGlance && pan.axis != .horizontal)
+                .accessibilityHidden(!showingGlance)
+                .transition(.identity)
+            }
+        }
         .simultaneousGesture(drag(width: width))
         .overlay(alignment: .bottom) {
             PageIndicator(index: index, count: pages.count, screenWidth: width,

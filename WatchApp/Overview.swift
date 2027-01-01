@@ -1,10 +1,34 @@
 import SwiftUI
 import WatchKit
 
+/// 只使用首页画作，不把标题、按钮或页码一起模糊到背景里。
+struct GlanceWallpaper: View {
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    let imageName: String?
+
+    var body: some View {
+        GeometryReader { screen in
+            ZStack {
+                Color(red: 0.09, green: 0.09, blue: 0.18)
+                if let imageName, !solid {
+                    Image(imageName).resizable().scaledToFill()
+                        .frame(width: screen.size.width, height: screen.size.height)
+                        .clipped()
+                        .blur(radius: 13, opaque: true)
+                    LinearGradient(colors: [.black.opacity(0.28), .black.opacity(0.42), .black.opacity(0.64)],
+                                   startPoint: .top, endPoint: .bottom)
+                }
+            }
+            .frame(width: screen.size.width, height: screen.size.height)
+            .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct GlanceView: View {
     @Environment(\.watchLayout) private var layout
     @EnvironmentObject private var store: ConfigStore
-    @Environment(\.accessibilityReduceTransparency) private var solid
     let jump: (String) -> Void
     let order: () -> Void
     let settings: () -> Void
@@ -25,7 +49,7 @@ struct GlanceView: View {
             VStack(alignment: .leading, spacing: min(9, layout.spacingValue)) {
                 Text(chineseDate(now)).font(layout.titleFont(14, .semibold))
                     .minimumScaleFactor(0.7).lineLimit(1)
-                    .padding(.leading, 10).padding(.trailing, 34).frame(minHeight: 22)
+                    .padding(.leading, 14).padding(.trailing, 50).frame(minHeight: 22)
                 if let todo = store.config.page(type: "todo") {
                     todoCard(todo)
                 }
@@ -36,7 +60,7 @@ struct GlanceView: View {
                         tile("护肤", value: count > 0 ? "\(done)/\(count)" : "—", icon: "sparkles", tint: .mint) { jump(skin.id) }
                     }
                     if let voice = store.config.page(type: "voice") {
-                        tile("语音", value: "记录", icon: "waveform", tint: Color(red: 1, green: 0.74, blue: 0.57)) { jump(voice.id) }
+                        tile("语音记录", value: "", icon: "waveform", tint: Color(red: 1, green: 0.74, blue: 0.57)) { jump(voice.id) }
                     }
                 }
                 HStack(spacing: 5) {
@@ -48,30 +72,17 @@ struct GlanceView: View {
                     .disabled(store.isChecking)
                     tool("设置", "gearshape.fill", settings)
                 }
-                Group {
-                    if store.statusText.isEmpty { Label("左滑收起", systemImage: "chevron.left") }
-                    else { Text(store.statusText) }
+                if !store.statusText.isEmpty {
+                    Text(store.statusText)
+                        .font(layout.font(10)).lineLimit(1).minimumScaleFactor(0.7)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 12)
                 }
-                .font(layout.font(10)).lineLimit(1).minimumScaleFactor(0.72)
-                .foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 16)
             }
-            .padding(.top, 12).padding(.bottom, 14)
-            .padding(.leading, 12).padding(.trailing, 10)
+            .padding(.top, 12).padding(.bottom, 12)
+            .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }
-        .background {
-            ZStack {
-                if solid { Color(red: 0.11, green: 0.12, blue: 0.2) }
-                else { Rectangle().fill(.thinMaterial) }
-                LinearGradient(colors: [.indigo.opacity(0.42), .black.opacity(0.36), .black.opacity(0.66)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: layout.radius(28), style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: layout.radius(28), style: .continuous)
-            .strokeBorder(.white.opacity(0.18), lineWidth: 0.65))
-        .overlay(alignment: .trailing) {
-            Capsule().fill(.white.opacity(0.44)).frame(width: 2.5, height: 26).padding(.trailing, 3)
         }
     }
 
@@ -82,17 +93,18 @@ struct GlanceView: View {
         return Button { jump(page.id) } label: {
             VStack(alignment: .leading, spacing: 3) {
                 HStack {
-                    Label("下一件", systemImage: "checklist")
+                    Label("待办", systemImage: "checklist")
                     Spacer(minLength: 2)
-                    Text("\(remaining) 项").monospacedDigit()
+                    Text("剩余 \(remaining) 项").monospacedDigit()
                 }
-                .foregroundStyle(Color(red: 0.78, green: 0.80, blue: 1))
+                .foregroundStyle(Color(red: 0.82, green: 0.86, blue: 1))
                 .font(layout.font(11, .medium))
                 Text(first?.title ?? (items.isEmpty ? "暂无待办" : "全部完成"))
-                    .font(layout.titleFont(14, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    .font(layout.titleFont(16, .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 49)
-            .background(Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: layout.radius(15)))
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 61)
+            .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: layout.radius(18)))
         }
         .buttonStyle(PressableStyle())
     }
@@ -100,11 +112,13 @@ struct GlanceView: View {
     private func tile(_ title: String, value: String, icon: String, tint: Color, perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             VStack(spacing: 3) {
-                Image(systemName: icon).font(layout.font(15, .bold)).foregroundStyle(tint)
-                Text(title + " " + value).font(layout.font(11, .semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                Image(systemName: icon).font(layout.font(19, .semibold)).foregroundStyle(tint)
+                Text(value.isEmpty ? title : title + " " + value).font(layout.font(12, .semibold)).lineLimit(1).minimumScaleFactor(0.72)
             }
-            .frame(maxWidth: .infinity, minHeight: 49)
-            .background(tint.opacity(0.14), in: RoundedRectangle(cornerRadius: layout.radius(15)))
+            .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 62)
+            .background(tint.opacity(0.10))
+            .background(Color.black.opacity(0.54))
+            .clipShape(RoundedRectangle(cornerRadius: layout.radius(18)))
         }
         .buttonStyle(PressableStyle())
     }
@@ -112,10 +126,10 @@ struct GlanceView: View {
     private func tool(_ title: String, _ icon: String, _ perform: @escaping () -> Void) -> some View {
         Button(action: perform) {
             VStack(spacing: 2) {
-                Image(systemName: icon).font(layout.font(14, .semibold))
-                Text(title).font(layout.font(10)).lineLimit(1)
+                Image(systemName: icon).font(layout.font(16, .semibold))
+                Text(title).font(layout.font(11, .medium)).lineLimit(1)
             }
-            .frame(maxWidth: .infinity, minHeight: 37)
+            .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
