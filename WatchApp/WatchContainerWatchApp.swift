@@ -14,9 +14,17 @@ enum WatchPreview {
         guard let pageID else { return store }
         guard let url = Bundle.main.url(forResource: "preview-modules", withExtension: "json"),
               let data = try? Data(contentsOf: url),
-              let config = try? JSONDecoder().decode(AppConfig.self, from: data),
+              var config = try? JSONDecoder().decode(AppConfig.self, from: data),
               config.page(id: pageID) != nil else {
             fatalError("Preview configuration or page missing")
+        }
+        // 只给这次模拟器进程设置相对时间，真实 IPA 不包含预览代码或测试配置。
+        let samples: [String: TimeInterval] = ["rail-hours": 19945, "rail-seconds": 295, "rail-open": -60]
+        if let scene, let seconds = samples[scene],
+           let i = config.pages.firstIndex(where: { $0.id == pageID }) {
+            config.pages[i].targetDate = ISO8601DateFormatter().string(from: Date.now.addingTimeInterval(seconds))
+            config.pages[i].subtitle = "模拟开售 · 仅供预览"
+            config.pages[i].body = "正式开售时间保持不变"
         }
         store.config = config
         UserDefaults.standard.set(pageID, forKey: "pendingPageId")

@@ -73,6 +73,13 @@ struct CountdownView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background { painting }
+        #if targetEnvironment(simulator)
+        .onChange(of: clock.text, initial: true) { _, value in
+            guard WatchPreview.scene == "rail-seconds", isVisible else { return }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("rail-display")
+            try? Data(value.utf8).write(to: url, options: .atomic)
+        }
+        #endif
         .task(id: key) {
             guard key.visible else { return }
             while !Task.isCancelled {

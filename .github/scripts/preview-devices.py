@@ -7,7 +7,7 @@ import struct
 import sys
 
 out = Path("preview")
-extra = ["cooking-detail", "todo-detail", "order", "scrub"]
+extra = ["cooking-detail", "todo-detail", "order", "scrub", "rail-hours", "rail-seconds", "rail-open"]
 
 
 def load(path):
@@ -56,6 +56,9 @@ def verify():
         if digest in seen:
             raise ValueError(f"{name}: duplicated screenshot")
         seen.add(digest)
+    second = (out / "pages/18-rail-later.png").read_bytes()
+    if hashlib.sha256(second).digest() in seen or struct.unpack(">II", second[16:24]) != (396, 484):
+        raise ValueError("Expected a second distinct countdown frame at 396 x 484")
     if len(seen) != 10 + len(extra):
         raise ValueError("Missing page screenshots")
 

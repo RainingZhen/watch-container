@@ -131,12 +131,19 @@ struct PageOrderView: View {
     @State private var scroll: Double = 0
     @State private var active: String?
     @State private var finger: CGFloat = 0
+    @State private var liftedAt: CGFloat?
+    @State private var moved = false
     @State private var grab: CGFloat = 0
     @State private var startScroll: Double?
     @State private var press: Task<Void, Never>?
     @State private var isScrolling = false
     @FocusState private var focused: Bool
     @GestureState private var touching = false
+    private var crown: Binding<Double> {
+        Binding(get: { scroll }, set: { next in
+            if startScroll == nil && active == nil { scroll = next }
+        })
+    }
     private var row: CGFloat { max(35, 32 * CGFloat(layout.resolvedFontScale)) }
 
     var body: some View {
@@ -162,12 +169,12 @@ struct PageOrderView: View {
                     .contentShape(Rectangle()).clipped()
                     .gesture(sortGesture(limit: limit))
                     .focusable(true).focused($focused)
-                    .digitalCrownRotation($scroll, from: 0, through: max(1, limit), by: 10,
+                    .digitalCrownRotation(crown, from: 0, through: max(1, limit), by: 10,
                                           sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: false)
                     .task(id: active) {
                         while active != nil && !Task.isCancelled {
                             let delta: Double = finger < 24 ? -3 : (finger > height - 24 ? 3 : 0)
-                            if delta != 0 {
+                            if moved && delta != 0 {
                                 scroll = min(limit, max(0, scroll + delta))
                                 follow()
                             }
@@ -225,11 +232,15 @@ struct PageOrderView: View {
                     press = Task { @MainActor in
                         do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
                         guard !Task.isCancelled, startScroll != nil, !isScrolling else { return }
+                        liftedAt = finger
                         active = id
                         WKInterfaceDevice.current().play(.click)
                     }
                 }
-                if active != nil { follow() }
+                if active != nil {
+                    if let liftedAt, abs(finger - liftedAt) >= 5 { moved = true }
+                    if moved { follow() }
+                }
                 else if isScrolling || abs(value.translation.height) > 6 {
                     press?.cancel()
                     isScrolling = true
@@ -260,6 +271,8 @@ struct PageOrderView: View {
         press = nil
         if active != nil { WKInterfaceDevice.current().play(.click) }
         withAnimation(reduceMotion ? nil : .spring(response: 0.23, dampingFraction: 0.93)) { active = nil }
+        liftedAt = nil
+        moved = false
         startScroll = nil
         isScrolling = false
     }

@@ -14,6 +14,9 @@ struct PagingTests {
         precondition(WatchPaging.lock(.undecided, x: 8, y: 12, threshold: 6) == .vertical)
         precondition(WatchPaging.lock(.vertical, x: 80, y: 18, threshold: 6) == .vertical)
         precondition(WatchPaging.lock(.horizontal, x: 0, y: 0, threshold: 6) == .horizontal)
+        precondition(WatchPaging.isTap(axis: .undecided, dx: 1, dy: 1, duration: 0.12))
+        precondition(!WatchPaging.isTap(axis: .horizontal, dx: 0, dy: 0, duration: 0.2))
+        precondition(!WatchPaging.isTap(axis: .undecided, dx: 0, dy: 0, duration: 0.5))
         for index in 0..<9 {
             for x in [CGFloat(50), 99, 148] {
                 func result(_ delta: CGFloat) -> Int {

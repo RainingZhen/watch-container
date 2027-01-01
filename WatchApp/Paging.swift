@@ -9,6 +9,10 @@ enum WatchPaging {
         return abs(x) > abs(y) * 1.25 ? .horizontal : .vertical
     }
 
+    static func isTap(axis: Axis, dx: CGFloat, dy: CGFloat, duration: TimeInterval) -> Bool {
+        axis == .undecided && abs(dx) < 6 && abs(dy) < 6 && duration < 0.3
+    }
+
     static func advance(_ current: Int, by delta: Int, count: Int) -> Int {
         min(max(0, count - 1), max(0, current + delta))
     }

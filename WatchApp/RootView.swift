@@ -98,6 +98,7 @@ struct RootView: View {
 
     private func go(_ target: Int, animated: Bool = true, feedback: Bool = true) {
         guard pages.indices.contains(target) else { return }
+        lastCrownTime = ProcessInfo.processInfo.systemUptime
         let changed = target != index
         withAnimation(animated ? spring : nil) {
             selectedID = pages[target].id
@@ -112,7 +113,6 @@ struct RootView: View {
             let now = ProcessInfo.processInfo.systemUptime
             let target = WatchPaging.step(from: index, to: value, count: pages.count)
             guard target != index, now - lastCrownTime >= 0.12 else { return }
-            lastCrownTime = now
             go(target)
         })
     }
@@ -127,6 +127,7 @@ struct RootView: View {
                 if state.axis == .horizontal { state.x = min(width, max(-width, dx)) }
             }
             .onEnded { value in
+                lastCrownTime = ProcessInfo.processInfo.systemUptime
                 let dx = value.translation.width
                 guard panel == nil, !scrubbing,
                       WatchPaging.lock(pan.axis, x: dx, y: value.translation.height, threshold: 5) == .horizontal,
@@ -190,8 +191,12 @@ struct RootView: View {
         }
         .environment(\.watchLayout, store.config.resolvedLayout)
         .task(id: targets) { await RailReminders.reconcile(pages: store.config.pages) }
-        .onChange(of: pages.map(\.id)) { _, ids in
-            if !ids.contains(selectedID) { route("rail-ticket") }
+        .onChange(of: store.config.structureSignature) { _, _ in
+            if case .detail = panel { panel = nil }
+            if !pages.contains(where: { $0.id == selectedID }) { route("rail-ticket") }
+        }
+        .onChange(of: scrubbing) { _, down in
+            if !down { lastCrownTime = ProcessInfo.processInfo.systemUptime }
         }
         .onChange(of: canBrowse, initial: true) { _, active in
             crownFocused = active
@@ -317,6 +322,7 @@ private struct PageIndicator: View {
     @State private var startIndex: Int?
     @State private var axis = WatchPaging.Axis.undecided
     @State private var cursor: CGFloat?
+    @State private var startedAt: Date?
     @GestureState private var pressed = false
 
     private var expanded: Bool { (scrubbing || pressed) && axis != .vertical }
@@ -347,7 +353,10 @@ private struct PageIndicator: View {
         .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
             .updating($pressed) { _, active, _ in active = true }
             .onChanged { value in
-                if startIndex == nil { startIndex = index }
+                if startIndex == nil {
+                    startIndex = index
+                    startedAt = value.time
+                }
                 scrubbing = true
                 let dx = value.translation.width
                 let direction = WatchPaging.lock(axis, x: dx, y: value.translation.height, threshold: 6)
@@ -359,7 +368,9 @@ private struct PageIndicator: View {
                 if Int(next.rounded()) != index { select(Int(next.rounded()), false) }
             }
             .onEnded { value in
-                let isTap = axis == .undecided && abs(value.translation.width) < 6 && abs(value.translation.height) < 6
+                let isTap = WatchPaging.isTap(axis: axis, dx: value.translation.width,
+                                                dy: value.translation.height,
+                                                duration: startedAt.map { value.time.timeIntervalSince($0) } ?? 1)
                 reset()
                 if isTap { select(0, index == 1) }
             })
@@ -376,6 +387,7 @@ private struct PageIndicator: View {
     private func reset() {
         axis = .undecided
         cursor = nil
+        startedAt = nil
         startIndex = nil
         scrubbing = false
     }

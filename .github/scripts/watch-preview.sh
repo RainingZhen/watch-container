@@ -50,6 +50,7 @@ while read -r number page <&3; do
     todo-detail) base=todo; scene="$page" ;;
     order) base=glance; scene="$page" ;;
     scrub) base=weather; scene="$page" ;;
+    rail-hours|rail-seconds|rail-open) base=rail-ticket; scene="$page" ;;
   esac
   SIMCTL_CHILD_WATCH_PREVIEW_PAGE="$base" SIMCTL_CHILD_WATCH_PREVIEW_SCENE="$scene" xcrun simctl launch \
     --terminate-running-process "$watch" "$identifier"
@@ -67,5 +68,13 @@ while read -r number page <&3; do
   png="preview/pages/$number-$page.png"
   xcrun simctl io "$watch" screenshot --type=png "$png"
   sips -g pixelWidth -g pixelHeight "$png"
+  if [[ "$page" == "rail-seconds" ]]; then
+    before=$(cat "$container/tmp/rail-display")
+    sleep 3
+    xcrun simctl io "$watch" screenshot --type=png preview/pages/18-rail-later.png
+    after=$(cat "$container/tmp/rail-display")
+    printf '%s -> %s\n' "$before" "$after" | tee preview/clock.txt
+    [[ "$before" =~ ^0[0-5]:[0-5][0-9]$ && "$after" =~ ^0[0-5]:[0-5][0-9]$ && "$after" < "$before" ]]
+  fi
 done 3< preview/pages.txt
 python3 .github/scripts/preview-devices.py --verify

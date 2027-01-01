@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Ensure XcodeGen is available
         run: command -v xcodegen || brew install xcodegen
-      - name: Boot a 45 mm watch, install and capture ten pages and four interaction states
+      - name: Boot a 45 mm watch, install and capture ten pages, four interaction states and a live countdown
         run: bash .github/scripts/watch-preview.sh
       - name: Upload watch screenshots and diagnostics
         if: always()
