@@ -1,31 +1,29 @@
 import SwiftUI
 
-/// iOS 伴侣 App 极简版：真正的容器在手表上，这里只放说明和配置地址备忘。
-/// 注意：iPhone 和手表各自存自己的 UserDefaults，这里改的地址不会同步到手表，
-/// 手表上的配置地址请在手表 App 的「设置」里填。
 struct ContentView: View {
     @AppStorage("configURLMemo") private var configURLMemo = ConfigStore.defaultConfigURL
 
     var body: some View {
         NavigationStack {
             Form {
-                Section("这是干什么的") {
-                    Text("个人助理容器：手表 App 是壳子，功能模块靠在线 modules.json 下发。加新模块不用重装 App，改配置推仓库，手表打开 App 自动拉取。")
+                Section("Apple Watch") {
+                    Label("在手表打开 Assistant", systemImage: "applewatch")
+                        .font(.headline)
+                    Text("首页是高铁抢票倒计时。向右滑动打开总览，向左滑动或转动表冠浏览其他页面。轻点底部胶囊回首页，按住拖动快速选页。")
+                    Text("点开做饭或待办后，表冠切换到步骤或列表。关闭详情就能继续翻页。")
                 }
-                Section("配置地址（备忘）") {
-                    TextField("modules.json 的 URL", text: $configURLMemo)
+                Section("表盘入口") {
+                    Text("长按支持复杂功能的表盘，轻点「编辑」，为一个位置选取 Assistant 的「打开 Assistant」。也可以在智能叠放里添加。")
+                }
+                Section("配置地址备忘") {
+                    TextField("modules.json 的网址", text: $configURLMemo)
+                        .font(.footnote).autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Text("仅保存在这部 iPhone。请在手表首页右滑进入「设置」填写实际配置地址。在线配置可更新已有页面的内容和布局，新增功能需安装新版。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("不要将取件码、位置或私人消息写入公开配置。取件码可直接在手表上录入。")
                         .font(.footnote)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    Text("把这个地址填到手表 App 的「设置」里。默认已指向 RainingZhen/watch-container 仓库。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
-                Section("手表上怎么装") {
-                    Text("1. 打开 iPhone 的 Watch App\n2. 找到「我的助理」，点安装\n3. 长按表盘 → 编辑 → 选小组件格子 → 添加本 App 的小组件")
-                }
-            }
-            .navigationTitle("我的助理")
+            }.navigationTitle("Assistant")
         }
     }
 }

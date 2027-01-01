@@ -25,6 +25,40 @@ struct AppConfig: Codable {
     func page(id: String) -> PageConfig? { pages.first { $0.id == id } }
     func page(type: String) -> PageConfig? { pages.first { $0.type == type } }
 
+    /// 负一屏承载设置，彩绘页承载首页。不能用损坏的在线配置替换它们。
+    var isUsable: Bool {
+        func nonblank(_ text: String) -> Bool {
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        func unique(_ ids: [String]) -> Bool {
+            Set(ids).count == ids.count && ids.allSatisfy(nonblank)
+        }
+        guard version > 0, nonblank(title), unique(pages.map(\.id)),
+              pages.filter({ $0.type == "glance" }).count == 1,
+              let home = page(id: "rail-ticket"), home.type == "countdown",
+              home.parsedTargetDate != nil else { return false }
+        return pages.allSatisfy { page in
+            nonblank(page.type) && nonblank(page.title)
+                && unique((page.items ?? []).map(\.id))
+                && unique((page.actions ?? []).map(\.id))
+                && unique((page.rows ?? []).map(\.id))
+                && unique((page.steps ?? []).map(\.id))
+        }
+    }
+
+    /// 提取配置时，保留仅存于旧缓存中的包裹。新单号有自己的完成状态。
+    mutating func keepLocalParcels(from previous: AppConfig) {
+        for index in pages.indices where pages[index].type == "parcel" {
+            guard pages[index].parcelCode.isEmpty,
+                  let old = previous.page(id: pages[index].id),
+                  old.type == "parcel", !old.parcelCode.isEmpty else { continue }
+            pages[index].code = old.code
+            pages[index].location = old.location
+            pages[index].subtitle = old.subtitle
+            pages[index].detail = old.detail
+        }
+    }
+
     /// 页面结构签名：页 id+type 的有序组合。签名变了算「结构更新」，
     /// 只变数据（取件码、待办内容等）算「数据更新」，混合模式据此决定是否等用户确认。
     var structureSignature: String {
@@ -40,9 +74,8 @@ struct WidgetConfig: Codable {
     var codexPageId: String?
 }
 
-/// 双向通道配置。token 不进配置、不硬编码，用户在设置里填，存本地。
+/// 兼容旧配置。新版本的发件目标仅来自手表上的本地设置。
 struct ChannelConfig: Codable {
-    /// GitHub 仓库 "owner/repo"，按钮动作/语音以 Issue 形式写入，Muse 轮询处理。
     var repo: String?
     var issueLabel: String?
 }
@@ -97,6 +130,7 @@ struct PageConfig: Codable, Identifiable {
     var detail: String?
 
     var symbolName: String { icon ?? "square.grid.2x2" }
+    var parcelCode: String { (code ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var parsedTargetDate: Date? {
         guard let targetDate else { return nil }

@@ -1,0 +1,31 @@
+import Foundation
+
+@main
+struct PagingTests {
+    static func main() {
+        precondition(WatchPaging.step(from: 2, to: 8, count: 9) == 3)
+        precondition(WatchPaging.step(from: 5, to: 1, count: 9) == 4)
+        precondition(WatchPaging.step(from: 5, to: .nan, count: 9) == 5)
+        precondition(WatchPaging.advance(0, by: -1, count: 9) == 0)
+        precondition(WatchPaging.advance(8, by: 1, count: 9) == 8)
+        precondition(!WatchPaging.commits(7, projected: 200, width: 198))
+        precondition(!WatchPaging.commits(130, projected: -20, width: 198))
+        precondition(WatchPaging.commits(30, projected: 110, width: 198))
+        precondition(WatchPaging.lock(.undecided, x: 8, y: 12, threshold: 6) == .vertical)
+        precondition(WatchPaging.lock(.vertical, x: 80, y: 18, threshold: 6) == .vertical)
+        precondition(WatchPaging.lock(.horizontal, x: 0, y: 0, threshold: 6) == .horizontal)
+        for index in 0..<9 {
+            for x in [CGFloat(50), 99, 148] {
+                func result(_ delta: CGFloat) -> Int {
+                    Int(WatchPaging.scrub(index: index, delta: delta, startX: x, width: 198, count: 9).rounded())
+                }
+                precondition(result(8 - x) == 0)
+                precondition(result(190 - x) == 8)
+                precondition(result(0) == index)
+                if index < 8 { precondition(result(6) > index) }
+                if index > 0 { precondition(result(-6) < index) }
+            }
+        }
+        print("Page, crown and scrub checks passed")
+    }
+}

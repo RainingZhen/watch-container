@@ -1,9 +1,11 @@
 import SwiftUI
+import UserNotifications
 
 #if targetEnvironment(simulator)
 /// Only the CI simulator sets this environment variable. Use the checked-out
 /// configuration and wait for the requested page to become the active tab.
 enum WatchPreview {
+    static let scene = ProcessInfo.processInfo.environment["WATCH_PREVIEW_SCENE"].flatMap { $0.isEmpty ? nil : $0 }
     static let pageID = ProcessInfo.processInfo.environment["WATCH_PREVIEW_PAGE"]
 
     @MainActor
@@ -36,6 +38,10 @@ struct WatchContainerWatchApp: App {
     #else
     @StateObject private var store = ConfigStore()
     #endif
+
+    init() {
+        UNUserNotificationCenter.current().delegate = WatchNotificationPresenter.shared
+    }
 
     var body: some Scene {
         WindowGroup {

@@ -1,128 +1,184 @@
 import SwiftUI
 import WatchKit
 
-/// Muse 待办：实色卡、进度环、点圆圈完成、右滑完成、左滑删除、撒花（简化粒子）。
-struct TodoView: View {
+/// 浏览时整页只有「打开」一个操作。这里不用 List 或滚动视图，表冠由外层接收。
+struct TodoPreview: View {
     @Environment(\.watchLayout) private var layout
+    @EnvironmentObject private var store: ConfigStore
     let page: PageConfig
-    @State private var doneMap: [String: Bool] = [:]
-    @State private var deletedIds: Set<String> = []
-    @State private var confettiKey = 0
-
-    private var visibleItems: [ChecklistItem] {
-        (page.items ?? []).filter { !deletedIds.contains($0.id) }
-    }
-    private var doneCount: Int {
-        visibleItems.filter { doneMap[$0.id] ?? false }.count
-    }
-    private var progress: Double {
-        visibleItems.isEmpty ? 0 : Double(doneCount) / Double(visibleItems.count)
-    }
+    let open: () -> Void
 
     var body: some View {
-        ZStack {
-            VStack(alignment: .leading, spacing: layout.spacingValue * 0.35) {
+        let current = store.config.page(id: page.id) ?? page
+        let items = LocalState.visibleItems(page: current)
+        let done = LocalState.checkedCount(page: current)
+        let progress = items.isEmpty ? 0 : CGFloat(done) / CGFloat(items.count)
+        return Button(action: open) {
+            VStack(spacing: min(7, layout.spacingValue * 0.7)) {
                 HStack(spacing: layout.spacingValue * 0.65) {
                     ZStack {
-                        Circle()
-                            .stroke(Color.white.opacity(0.15), lineWidth: 3)
-                        Circle()
-                            .trim(from: 0, to: progress)
-                            .stroke(Color(red: 0.35, green: 0.34, blue: 0.84),
-                                    style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        Circle().stroke(.white.opacity(0.15), lineWidth: 3)
+                        Circle().trim(from: 0, to: progress)
+                            .stroke(.mint, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
-                            .animation(.easeOut(duration: 0.3), value: progress)
+                            .animation(.easeOut(duration: 0.25), value: progress)
                         Text("\(Int(progress * 100))%")
                             .font(layout.font(10, .bold)).monospacedDigit()
-                            .padding(.horizontal, 2)
-                            .lineLimit(1).minimumScaleFactor(0.7)
+                            .lineLimit(1).minimumScaleFactor(0.65)
                     }
-                    .frame(width: 26, height: 26)
-                    Text(page.title)
-                        .font(layout.titleFont(14))
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(width: 25, height: 25)
+                    Text(page.title).font(layout.titleFont(14))
                     Spacer(minLength: 0)
-                    Text("\(doneCount)/\(visibleItems.count)")
+                    Text("\(done)/\(items.count)")
                         .font(layout.font(12, .bold)).monospacedDigit()
                         .foregroundStyle(.secondary)
                         .fixedSize()
-                        .accessibilityLabel("已完成 \(doneCount) 项，共 \(visibleItems.count) 项")
                 }
                 .watchHeading()
-                .padding(.horizontal, 6)
-                .padding(.top, 11)
+                .padding(.horizontal, 4)
 
-                List {
-                    ForEach(visibleItems) { item in
-                        todoRow(item)
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 1, leading: 4,
-                                                      bottom: 1, trailing: 4))
-                            .swipeActions(edge: .leading) {
-                                Button {
-                                    setDone(item, !(doneMap[item.id] ?? false))
-                                } label: {
-                                    Label("完成", systemImage: "checkmark")
-                                }
-                                .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
-                            }
-                            .swipeActions(edge: .trailing) {
-                                Button(role: .destructive) {
-                                    deletedIds.insert(item.id)
-                                    LocalState.setDeleted(true, pageId: page.id, itemId: item.id)
-                                    WKInterfaceDevice.current().play(.click)
-                                } label: {
-                                    Label("删除", systemImage: "trash")
-                                }
-                            }
+                if items.isEmpty {
+                    Text((current.items ?? []).isEmpty ? "暂无待办" : "待办已清空")
+                        .font(layout.font(14))
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    ForEach(items.prefix(4)) { item in
+                        previewRow(item)
                     }
                 }
-                .listStyle(.plain)
-                .environment(\.defaultMinListRowHeight, 36)
-                .clipped()
-                .padding(.bottom, layout.capsuleClearanceValue)
+                HStack(spacing: 4) {
+                    Text(items.isEmpty ? "查看列表" : "查看全部 \(items.count) 项")
+                    Image(systemName: "chevron.right").imageScale(.small)
+                }
+                .font(layout.font(12, .semibold))
+                .foregroundStyle(Color(red: 0.72, green: 0.74, blue: 1))
+                .lineLimit(1)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if confettiKey > 0 {
-                ConfettiView()
-                    .id(confettiKey)
-                    .allowsHitTesting(false)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("点按打开待办列表")
+        .padding(.top, 12)
+        .padding(.horizontal, 8)
+        .padding(.bottom, layout.capsuleClearanceValue)
+    }
+
+    private func previewRow(_ item: ChecklistItem) -> some View {
+        let done = LocalState.isChecked(pageId: page.id, itemId: item.id)
+        return HStack(spacing: layout.spacingValue * 0.75) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(layout.font(14, .medium))
+                .foregroundStyle(done ? Color.mint : Color.white.opacity(0.55))
+            Text(item.title)
+                .font(layout.font(13, .semibold))
+                .strikethrough(done)
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if let tag = item.tag {
+                Text(tag)
+                    .font(layout.font(10, .medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(.white.opacity(0.1), in: Capsule())
             }
         }
-        .onAppear {
-            for item in page.items ?? [] {
-                doneMap[item.id] = LocalState.isChecked(pageId: page.id, itemId: item.id)
-                if LocalState.isDeleted(pageId: page.id, itemId: item.id) {
-                    deletedIds.insert(item.id)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: .infinity, maxHeight: 36)
+        .background(.white.opacity(0.085), in: RoundedRectangle(cornerRadius: layout.radius(14)))
+        .opacity(done ? 0.65 : 1)
+    }
+}
+
+/// 独立弹层中的列表。勾选、删除、恢复都使用与总览和小组件相同的数据。
+struct TodoView: View {
+    @Environment(\.watchLayout) private var layout
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @EnvironmentObject private var store: ConfigStore
+    @FocusState private var listFocused: Bool
+    let page: PageConfig
+    @State private var confettiKey = 0
+
+    var body: some View {
+        let current = store.config.page(id: page.id) ?? page
+        let items = LocalState.visibleItems(page: current)
+        let deleted = (current.items ?? []).filter {
+            LocalState.isDeleted(pageId: page.id, itemId: $0.id)
+        }
+        return NavigationStack {
+            List {
+                if items.isEmpty {
+                    Text(deleted.isEmpty ? "暂无待办" : "已清空，可在下方恢复")
+                        .font(layout.font(14)).foregroundStyle(.secondary)
+                }
+                ForEach(items) { item in
+                    todoRow(item)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 2, trailing: 4))
+                        .swipeActions(edge: .trailing) {
+                            Button(role: .destructive) {
+                                setDeleted(item, true)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        }
+                }
+                if !deleted.isEmpty {
+                    Section("已删除 · 点按恢复") {
+                        ForEach(deleted) { item in
+                            Button { setDeleted(item, false) } label: {
+                                Label(item.title, systemImage: "arrow.uturn.backward.circle")
+                                    .font(layout.font(13))
+                            }
+                            .accessibilityHint("恢复这条待办")
+                        }
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .focused($listFocused)
+            .onAppear { listFocused = true }
+            .navigationTitle("待办 \(LocalState.checkedCount(page: current))/\(items.count)")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Label("返回", systemImage: "chevron.left") }
+                }
+            }
+            .overlay {
+                if confettiKey > 0 && !reduceMotion {
+                    ConfettiView().id(confettiKey)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
         }
     }
 
     private func todoRow(_ item: ChecklistItem) -> some View {
-        let isDone = doneMap[item.id] ?? false
+        let isDone = LocalState.isChecked(pageId: page.id, itemId: item.id)
         return Button {
-            setDone(item, !isDone)
+            LocalState.setChecked(!isDone, pageId: page.id, itemId: item.id)
+            store.objectWillChange.send()
+            WKInterfaceDevice.current().play(isDone ? .click : .success)
+            if !isDone { confettiKey += 1 }
         } label: {
             HStack(spacing: layout.spacingValue) {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .font(layout.titleFont())
-                    .foregroundStyle(isDone
-                        ? Color(red: 0.35, green: 0.9, blue: 0.55)
-                        : Color.white.opacity(0.7))
+                    .foregroundStyle(isDone ? Color.mint : Color.white.opacity(0.7))
                 VStack(alignment: .leading, spacing: 1) {
-                    // 标签与详情共用第二行，标题可用整行宽度。
                     Text(item.title)
                         .font(layout.font(13, .bold))
                         .strikethrough(isDone)
-                        .lineLimit(2).minimumScaleFactor(0.85)
+                        .fixedSize(horizontal: false, vertical: true)
                     if item.detail != nil || item.tag != nil {
                         HStack(spacing: layout.spacingValue * 0.5) {
                             if let detail = item.detail {
                                 Text(detail)
                                     .font(layout.font(11))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer(minLength: 0)
                             if let tag = item.tag {
@@ -130,29 +186,28 @@ struct TodoView: View {
                                     .font(layout.font(10, .medium))
                                     .lineLimit(1)
                                     .padding(.horizontal, 4).padding(.vertical, 1)
-                                    .background(Color.white.opacity(0.12), in: Capsule())
-                                    .layoutPriority(1)
+                                    .background(.white.opacity(0.12), in: Capsule())
                             }
                         }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, layout.spacingValue * 0.3)
+            .padding(.vertical, layout.spacingValue * 0.5)
             .padding(.horizontal, 7)
-            .frame(minHeight: 36)
+            .frame(minHeight: 40)
             .background(Color(red: 0.11, green: 0.11, blue: 0.19),
                         in: RoundedRectangle(cornerRadius: layout.radius(18)))
-            .opacity(isDone ? 0.55 : 1)
+            .opacity(isDone ? 0.6 : 1)
         }
         .buttonStyle(PressableStyle())
+        .accessibilityValue(isDone ? "已完成，点按撤销完成" : "未完成，点按完成")
     }
 
-    private func setDone(_ item: ChecklistItem, _ value: Bool) {
-        doneMap[item.id] = value
-        LocalState.setChecked(value, pageId: page.id, itemId: item.id)
-        WKInterfaceDevice.current().play(value ? .success : .click)
-        if value { confettiKey += 1 }
+    private func setDeleted(_ item: ChecklistItem, _ value: Bool) {
+        LocalState.setDeleted(value, pageId: page.id, itemId: item.id)
+        store.objectWillChange.send()
+        WKInterfaceDevice.current().play(.click)
     }
 }
 

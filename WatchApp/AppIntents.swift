@@ -9,7 +9,10 @@ struct OpenTodoIntent: AppIntent {
     static var openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult {
-        UserDefaults.standard.set("todo", forKey: "pendingPageId")
+        guard let id = SharedStorage.currentConfig().page(type: "todo")?.id else {
+            return .result()
+        }
+        UserDefaults.standard.set(id, forKey: "pendingPageId")
         return .result()
     }
 }
@@ -25,11 +28,9 @@ struct SayToClaudeIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        // 先排队进本地通道队列，App 打开/有 token 时发出，不丢。
-        var queue = LocalState.channelQueue
-        queue.append("[voice] \(text)")
-        LocalState.channelQueue = queue
-        return .result(dialog: "好，我记下了，后台处理")
+        let saved = LocalState.enqueue(action: "voice", payload: text)
+        if saved { return .result(dialog: "已存到手表发件箱，尚未发送") }
+        return .result(dialog: "未能保存，请打开 Assistant 检查发件箱")
     }
 }
 
@@ -37,10 +38,9 @@ struct CountdownIntent: AppIntent {
     static var title: LocalizedStringResource = "抢票倒计时"
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let config = SharedStorage.loadCachedConfig() ?? SampleData.config
-        let page = config.page(type: "countdown")
-        let days = page?.daysRemaining ?? 0
-        return .result(dialog: "距离抢票还有 \(days) 天，\(page?.subtitle ?? "")")
+        let page = SharedStorage.currentConfig().page(id: "rail-ticket")
+        let value = RailCountdown(target: page?.parsedTargetDate).text
+        return .result(dialog: "抢票倒计时，\(value)")
     }
 }
 

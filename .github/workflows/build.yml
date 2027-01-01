@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Ensure XcodeGen is available
         run: command -v xcodegen || brew install xcodegen
-      - name: Boot a 45 mm watch, install and capture all ten pages
+      - name: Boot a 45 mm watch, install and capture ten pages and four interaction states
         run: bash .github/scripts/watch-preview.sh
       - name: Upload watch screenshots and diagnostics
         if: always()
@@ -30,6 +30,14 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Check countdown, page gestures, storage, configuration and outbox offline
+        run: |
+          swiftc -parse-as-library Shared/Countdown.swift Tests/CountdownTests.swift -o "$RUNNER_TEMP/clock-checks"
+          "$RUNNER_TEMP/clock-checks"
+          swiftc -parse-as-library WatchApp/Paging.swift Tests/PagingTests.swift -o "$RUNNER_TEMP/paging-checks"
+          "$RUNNER_TEMP/paging-checks"
+          swiftc -D STORE_CHECKS -parse-as-library Shared/*.swift Tests/StoreChecks.swift -o "$RUNNER_TEMP/store-checks"
+          "$RUNNER_TEMP/store-checks" modules.json
       - name: Generate Xcode project
         run: |
           command -v xcodegen || brew install xcodegen

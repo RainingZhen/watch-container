@@ -59,292 +59,324 @@ struct PressableStyle: ButtonStyle {
     }
 }
 
-struct RootView: View {
-    @EnvironmentObject var store: ConfigStore
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var selection = 0
-    @State private var cookStepIndex = 0
-    @FocusState private var crownFocused: Bool
-
-    private var pages: [PageConfig] { store.orderedPages }
-    private var currentType: String {
-        pages.indices.contains(selection) ? pages[selection].type : ""
-    }
-
-    /// 待办交给原生 List 滚动。做饭转一步，其余页翻一页。
-    private var crownCount: Int {
-        switch currentType {
-        case "todo": return 0
-        case "cooking": return pages[selection].steps?.count ?? 0
-        default: return pages.count
+private enum Panel: Identifiable, Equatable {
+    case order, settings, detail(String)
+    var id: String {
+        switch self {
+        case .order: return "order"
+        case .settings: return "settings"
+        case .detail(let id): return "detail-" + id
         }
     }
+}
 
-    /// 刻度直接读取当前页或步骤。滑动、点按和深链都不会留下过期的表冠位置。
-    private var crownPosition: Binding<Double> {
-        let cooking = currentType == "cooking"
-        let position = cooking ? $cookStepIndex : $selection
-        let count = crownCount
-        return Binding(get: {
-            // 原生滚动页无刻度，线上删页或删步骤时也不传入越界值。
-            Double(min(position.wrappedValue, max(0, count - 1)))
-        }, set: { value in
-            // 切到另一种表冠模式后，忽略上一种模式尚未结束的回调。
-            guard cooking == (currentType == "cooking"),
-                  crownCount > 1, value.isFinite,
-                  (0...Double(crownCount - 1)).contains(value) else { return }
-            position.wrappedValue = Int(value.rounded())
+private struct Pan {
+    var axis = WatchPaging.Axis.undecided
+    var x: CGFloat = 0
+}
+
+struct RootView: View {
+    @EnvironmentObject private var store: ConfigStore
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("pendingPageId") private var pending: String?
+    @State private var selectedID = "rail-ticket"
+    @State private var showingGlance = false
+    @State private var panel: Panel?
+    @State private var scrubbing = false
+    @State private var lastCrownTime: TimeInterval = 0
+    @FocusState private var crownFocused: Bool
+    @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.94)))
+    private var pan = Pan()
+
+    private var pages: [PageConfig] { store.orderedPages.filter { $0.type != "glance" } }
+    private var index: Int { pages.firstIndex { $0.id == selectedID } ?? 0 }
+    private var canBrowse: Bool { panel == nil && !showingGlance && phase == .active }
+    private var spring: Animation? {
+        reduceMotion ? nil : .spring(response: 0.29, dampingFraction: 0.93)
+    }
+
+    private func go(_ target: Int, animated: Bool = true, feedback: Bool = true) {
+        guard pages.indices.contains(target) else { return }
+        let changed = target != index
+        withAnimation(animated ? spring : nil) {
+            selectedID = pages[target].id
+            showingGlance = false
+        }
+        if feedback && changed { WKInterfaceDevice.current().play(.click) }
+    }
+
+    private var crown: Binding<Double> {
+        Binding(get: { Double(index) }, set: { value in
+            guard canBrowse, !scrubbing, pan.axis == .undecided else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            let target = WatchPaging.step(from: index, to: value, count: pages.count)
+            guard target != index, now - lastCrownTime >= 0.12 else { return }
+            lastCrownTime = now
+            go(target)
         })
     }
 
-    var body: some View {
-        ZStack {
-            FixedBackground()
-            TabView(selection: $selection) {
-                ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                    PageView(page: page, selection: $selection,
-                             cookStepIndex: $cookStepIndex)
-                        .ignoresSafeArea(.container, edges: .vertical)
-                        .tag(index)
+    private func drag(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .local)
+            .updating($pan) { value, state, transaction in
+                guard panel == nil, !scrubbing else { return }
+                transaction.animation = nil
+                let dx = value.translation.width
+                state.axis = WatchPaging.lock(state.axis, x: dx, y: value.translation.height, threshold: 5)
+                if state.axis == .horizontal { state.x = min(width, max(-width, dx)) }
+            }
+            .onEnded { value in
+                let dx = value.translation.width
+                guard panel == nil, !scrubbing,
+                      WatchPaging.lock(pan.axis, x: dx, y: value.translation.height, threshold: 5) == .horizontal,
+                      WatchPaging.commits(dx, projected: value.predictedEndTranslation.width, width: width)
+                else { return }
+                if showingGlance {
+                    if dx < 0 { setGlance(false) }
+                } else if index == 0 && dx > 0 {
+                    setGlance(true)
+                } else {
+                    go(WatchPaging.advance(index, by: dx < 0 ? 1 : -1, count: pages.count))
                 }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-        }
-        // 全屏排版，给系统时间和底部胶囊各留一次空间。
-        .ignoresSafeArea(.container, edges: .vertical)
-        // 固定的表冠焦点跟随胶囊，不重建 TabView。
-        .overlay {
-            PageIndicator(selection: $selection, count: pages.count)
-                .focusable(crownCount > 1)
-                .focused($crownFocused)
-                .digitalCrownRotation(
-                    detent: crownPosition, from: 0, through: Double(max(1, crownCount - 1)),
-                    by: 1, sensitivity: .medium, isContinuous: false,
-                    isHapticFeedbackEnabled: currentType == "cooking"
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .ignoresSafeArea(.container, edges: .bottom)
-        }
-        .environment(\.watchLayout, store.config.resolvedLayout)
-        .onChange(of: pages.count) { _, count in
-            selection = min(selection, max(0, count - 1))
-        }
-        .onChange(of: crownCount, initial: true) { _, count in
-            if currentType == "cooking" {
-                cookStepIndex = min(cookStepIndex, max(0, count - 1))
-            }
-            crownFocused = count > 1
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { crownFocused = crownCount > 1 }
-        }
-        .onChange(of: selection) { _, _ in
-            WKInterfaceDevice.current().play(.click)
-            crownFocused = crownCount > 1
-        }
-        #if targetEnvironment(simulator)
-        .onChange(of: selection, initial: true) { _, index in
-            if pages.indices.contains(index) {
-                WatchPreview.record(pageID: pages[index].id)
-            }
-        }
-        #endif
-        .onAppear {
-            if let pending = UserDefaults.standard.string(forKey: "pendingPageId"),
-               let index = pages.firstIndex(where: { $0.id == pending }) {
-                selection = index
-                UserDefaults.standard.removeObject(forKey: "pendingPageId")
-            }
-        }
-        .onOpenURL { url in
-            // 小组件深链 watchcontainer://page/<id>
-            guard url.host == "page",
-                  let id = url.pathComponents.dropFirst().first,
-                  let index = pages.firstIndex(where: { $0.id == id })
-            else { return }
-            selection = index
-        }
-    }
-}
-
-/// 底部三点毛玻璃胶囊：往右拖右点实心、往左拖左点实心，松手回中；
-/// 点击回负一屏；拖动逐页切换（每约 26pt 一页）。
-struct PageIndicator: View {
-    @Environment(\.watchLayout) private var layout
-    @Binding var selection: Int
-    let count: Int
-    @State private var dragDirection = 0 // -1 左 / 0 中 / 1 右
-    @State private var startSelection = 0
-    @State private var dragging = false
-
-    private var activeDot: Int {
-        if dragging { return dragDirection + 1 }
-        if selection <= 0 { return 0 }
-        if selection >= count - 1 { return 2 }
-        return 1
     }
 
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(0..<3, id: \.self) { i in
-                Circle()
-                    .fill(Color.white.opacity(i == activeDot ? 1 : 0.45))
-                    .frame(width: 6, height: 6)
-                    .scaleEffect(i == activeDot ? 1.4 : 1)
-                    .animation(.easeOut(duration: 0.15), value: activeDot)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-        .scaleEffect(dragging ? 1.12 : 1, anchor: .bottom)
-        .padding(.bottom, CGFloat(layout.resolvedCapsuleBottomInset))
-        // 保留宽热区，纵向只响应正文下方的点按及快速拖动。
-        .frame(width: 120, height: min(48, layout.capsuleClearanceValue), alignment: .bottom)
-        .contentShape(Rectangle())
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    if !dragging {
-                        dragging = true
-                        startSelection = selection
-                    }
-                    let dx = value.translation.width
-                    dragDirection = dx > 4 ? 1 : (dx < -4 ? -1 : 0)
-                    // 拖动逐页：每约 26pt 一页，跨页震动由 selection 变化触发
-                    let target = startSelection + Int((dx / 26).rounded())
-                    selection = min(max(0, target), max(0, count - 1))
-                }
-                .onEnded { value in
-                    let dx = abs(value.translation.width)
-                    let dy = abs(value.translation.height)
-                    dragging = false
-                    dragDirection = 0 // 松手实心点回中
-                    if dx < 6 && dy < 10 {
-                        // 小位移 = 点按，回负一屏
-                        if selection == 0 {
-                            WKInterfaceDevice.current().play(.click)
-                        } else {
-                            withAnimation(.easeOut(duration: 0.2)) { selection = 0 }
-                        }
-                    }
-                }
-        )
-    }
-}
-
-/// 页面顺序编辑：负一屏固定第一，其余拖动排序。
-struct PageOrderView: View {
-    @Environment(\.watchLayout) private var layout
-    @EnvironmentObject var store: ConfigStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var rest: [PageConfig] = []
-
-    var body: some View {
-        // 标题压成一行、说明去掉，列表占满剩余高度，行高紧凑多露几行。
-        VStack(spacing: 4) {
-            HStack {
-                Text("页面顺序").font(layout.font(13, .bold))
-                Spacer()
-                Button("完成") {
-                    store.savePageOrder(rest.map(\.id))
-                    WKInterfaceDevice.current().play(.success)
-                    dismiss()
-                }
-                .font(layout.font(13, .bold))
-                .buttonStyle(PressableStyle())
-                .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
-            }
-            .padding(.horizontal, 6)
-            List {
-                if let glance = store.config.pages.first(where: { $0.type == "glance" }) {
-                    Label("\(glance.title)（固定）", systemImage: "pin.fill")
-                        .font(layout.font(13))
-                        .foregroundStyle(.secondary)
-                        .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
-                }
-                ForEach(Array(rest.enumerated()), id: \.element.id) { index, page in
-                    HStack(spacing: 4) {
-                        Label(page.title, systemImage: page.symbolName)
-                            .font(layout.font(13))
-                            .lineLimit(1).minimumScaleFactor(0.8)
-                        Spacer(minLength: 2)
-                        Button { move(index, -1) } label: {
-                            Image(systemName: "chevron.up")
-                                .frame(width: 26, height: 26)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(index == 0)
-                        Button { move(index, 1) } label: {
-                            Image(systemName: "chevron.down")
-                                .frame(width: 26, height: 26)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(index == rest.count - 1)
-                    }
-                    .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
-                }
-            }
-            .listStyle(.plain)
-        }
-        .onAppear {
-            rest = store.orderedPages.filter { $0.type != "glance" }
-        }
-    }
-
-    private func move(_ index: Int, _ delta: Int) {
-        let target = index + delta
-        guard rest.indices.contains(index), rest.indices.contains(target) else { return }
-        rest.swapAt(index, target)
+    private func setGlance(_ show: Bool) {
+        guard showingGlance != show else { return }
+        withAnimation(spring) { showingGlance = show }
         WKInterfaceDevice.current().play(.click)
     }
-}
 
-struct SettingsView: View {
-    @Environment(\.watchLayout) private var layout
-    @EnvironmentObject var store: ConfigStore
+    private func route(_ id: String) {
+        guard let page = store.config.page(id: id) else { return }
+        panel = nil
+        scrubbing = false
+        if page.type == "glance" {
+            selectedID = "rail-ticket"
+            showingGlance = true
+        } else {
+            showingGlance = false
+            selectedID = id
+        }
+        lastCrownTime = ProcessInfo.processInfo.systemUptime
+    }
+
+    private func handlePending() {
+        guard let id = pending else { return }
+        pending = nil
+        route(id)
+    }
+
+    private var targets: [String] {
+        store.config.pages.filter { $0.type == "countdown" }.map { "\($0.id)|\($0.targetDate ?? "")" }
+    }
 
     var body: some View {
-        Form {
-            Section("在线更新") {
-                Picker("更新模式", selection: $store.updateMode) {
-                    ForEach(UpdateMode.allCases) { mode in
-                        Text(mode.rawValue).tag(mode)
-                    }
+        GeometryReader { proxy in
+            browser(proxy.size)
+        }
+        .ignoresSafeArea(.container, edges: .vertical)
+        .sheet(item: $panel) { modal in
+            switch modal {
+            case .order: PageOrderView()
+            case .settings: NavigationStack { SettingsView() }
+            case .detail(let id):
+                if let page = store.config.page(id: id) {
+                    if page.type == "todo" { TodoView(page: page) }
+                    if page.type == "cooking" { CookingView(page: page) }
                 }
-                Text("混合：数据自动同步，页面结构变化等你确认")
-                    .font(layout.font(11)).foregroundStyle(.secondary)
-                Button(store.isChecking ? "检查中…" : "检查更新") {
-                    Task { await store.checkForUpdate(manual: true) }
-                }
-                if let pending = store.pendingConfig {
-                    Text("新版本 v\(pending.version)：\(pending.changelog ?? "")")
-                        .font(layout.font(13))
-                    Button("更新到 v\(pending.version)") {
-                        store.applyPendingUpdate()
-                        WKInterfaceDevice.current().play(.success)
-                    }
-                    .tint(.green)
-                }
-                if !store.statusText.isEmpty {
-                    Text(store.statusText)
-                        .font(layout.font(11)).foregroundStyle(.secondary)
-                }
-                Text("当前版本 v\(store.config.version)")
-                    .font(layout.font(11)).foregroundStyle(.secondary)
-            }
-            Section("配置地址") {
-                TextField("modules.json 的 URL", text: $store.configURLString)
-                    .font(layout.font(13))
-            }
-            Section("双向通道") {
-                SecureField("GitHub token（自己填）", text: $store.githubToken)
-                    .font(layout.font(13))
-                Text("按钮动作和语音经 GitHub Issue 发给 Muse。没填 token 时先存本地队列。")
-                    .font(layout.font(11)).foregroundStyle(.secondary)
             }
         }
-        .navigationTitle("设置")
+        .environment(\.watchLayout, store.config.resolvedLayout)
+        .task(id: targets) { await RailReminders.reconcile(pages: store.config.pages) }
+        .onChange(of: pages.map(\.id)) { _, ids in
+            if !ids.contains(selectedID) { route("rail-ticket") }
+        }
+        .onChange(of: canBrowse, initial: true) { _, active in
+            crownFocused = active
+            lastCrownTime = ProcessInfo.processInfo.systemUptime
+        }
+        .onChange(of: phase) { _, newPhase in
+            if newPhase == .active { handlePending() }
+        }
+        .onChange(of: pending, initial: true) { _, _ in handlePending() }
+        .onOpenURL { url in
+            guard url.scheme == "watchcontainer" else { return }
+            pending = nil
+            if url.host == "home" { route("rail-ticket") }
+            else if url.host == "page", let id = url.pathComponents.dropFirst().first { route(id) }
+        }
+        #if targetEnvironment(simulator)
+        .task { await preview() }
+        #endif
+    }
+
+    @ViewBuilder
+    private func browser(_ size: CGSize) -> some View {
+        let width = max(size.width, 1)
+        let drawerWidth = width * 0.92
+        let pulling = index == 0 && (showingGlance || pan.x > 0)
+        let progress = pulling ? min(1, max(0, (showingGlance ? 1 : 0) + pan.x / drawerWidth)) : 0
+        let atEnd = index == pages.count - 1 && pan.x < 0
+        let shift = pulling || reduceMotion ? 0 : pan.x * (atEnd ? 0.15 : 1)
+        ZStack(alignment: .leading) {
+            FixedBackground()
+            pageStack(size: size, shift: shift, covered: progress > 0)
+                .scaleEffect(reduceMotion ? 1 : 1 - progress * 0.045)
+                .overlay(Color.black.opacity(progress * 0.32).allowsHitTesting(false))
+                .allowsHitTesting(!showingGlance && pan.axis != .horizontal)
+                .accessibilityHidden(showingGlance)
+            if showingGlance {
+                Color.clear.contentShape(Rectangle()).onTapGesture { setGlance(false) }
+                    .accessibilityHidden(true)
+            }
+            GlanceView(jump: { id in
+                guard let target = pages.firstIndex(where: { $0.id == id }) else { return }
+                withAnimation(spring) { showingGlance = false }
+                go(target, animated: false)
+            }, order: { panel = .order }, settings: { panel = .settings })
+                .frame(width: drawerWidth, height: size.height)
+                .offset(x: reduceMotion ? 0 : (progress - 1) * drawerWidth)
+                .opacity(reduceMotion ? Double(progress) : 1)
+                .allowsHitTesting(showingGlance && pan.axis != .horizontal)
+                .accessibilityHidden(!showingGlance)
+                .accessibilityAction(.escape) { setGlance(false) }
+        }
+        .frame(width: width, height: size.height)
+        .contentShape(Rectangle())
+        .clipped()
+        .simultaneousGesture(drag(width: width))
+        .overlay(alignment: .bottom) {
+            PageIndicator(index: index, count: pages.count, screenWidth: width,
+                          position: CGFloat(index) - shift / width, scrubbing: $scrubbing,
+                          select: { target, animate in go(target, animated: animate) })
+                .focusable(canBrowse && pages.count > 1)
+                .focused($crownFocused)
+                .digitalCrownRotation(detent: crown, from: 0, through: Double(max(1, pages.count - 1)),
+                                      by: 1, sensitivity: .low, isContinuous: false,
+                                      isHapticFeedbackEnabled: false)
+                .opacity(1 - Double(progress))
+                .allowsHitTesting(canBrowse && pan.axis == .undecided)
+                .accessibilityHidden(showingGlance)
+                .accessibilityAction(named: "打开总览") {
+                    go(0, animated: false, feedback: false)
+                    setGlance(true)
+                }
+        }
+    }
+
+    private func pageStack(size: CGSize, shift: CGFloat, covered: Bool) -> some View {
+        let center = index
+        let all = pages
+        return ZStack {
+            ForEach(Array(all.enumerated()), id: \.element.id) { i, page in
+                if abs(i - center) <= 1 {
+                    PageView(page: page, isVisible: i == center && !covered && panel == nil) {
+                        if canBrowse && page.id == selectedID { panel = .detail(page.id) }
+                    }
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+                    .allowsHitTesting(i == center)
+                    .accessibilityHidden(i != center)
+                    .offset(x: CGFloat(i - center) * size.width + shift)
+                    .transition(.identity)
+                }
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .clipped()
+    }
+
+    #if targetEnvironment(simulator)
+    @MainActor private func preview() async {
+        guard let requested = WatchPreview.pageID else { return }
+        handlePending()
+        let scene = WatchPreview.scene
+        guard (showingGlance ? store.config.page(type: "glance")?.id : selectedID) == requested else { return }
+        if scene == "order" { panel = .order }
+        if scene == "cooking-detail" || scene == "todo-detail" { panel = .detail(selectedID) }
+        if scene == "scrub" { scrubbing = true }
+        try? await Task.sleep(for: .milliseconds(450))
+        guard !Task.isCancelled else { return }
+        let active = showingGlance ? store.config.page(type: "glance")?.id : selectedID
+        if active == requested { WatchPreview.record(pageID: scene ?? requested) }
+    }
+    #endif
+}
+
+private struct PageIndicator: View {
+    @Environment(\.watchLayout) private var layout
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let index: Int
+    let count: Int
+    let screenWidth: CGFloat
+    let position: CGFloat
+    @Binding var scrubbing: Bool
+    let select: (Int, Bool) -> Void
+    @State private var startIndex: Int?
+    @State private var axis = WatchPaging.Axis.undecided
+    @State private var cursor: CGFloat?
+    @GestureState private var pressed = false
+
+    private var expanded: Bool { (scrubbing || pressed) && axis != .vertical }
+
+    var body: some View {
+        let spacing: CGFloat = min(expanded ? 14.0 : 7.0, (screenWidth - 50) / CGFloat(max(1, count - 1)))
+        let cursorPosition = cursor ?? position
+        ZStack(alignment: .leading) {
+            ForEach(0..<count, id: \.self) { i in
+                Circle().fill(.white.opacity(0.46))
+                    .frame(width: expanded ? 5 : 3.2, height: expanded ? 5 : 3.2)
+                    .frame(width: 10, height: 12)
+                    .offset(x: CGFloat(i) * spacing)
+            }
+            Capsule().fill(.white)
+                .frame(width: expanded ? 10 : 7, height: expanded ? 10 : 6)
+                .frame(width: 10, height: 12)
+                .offset(x: max(0, min(CGFloat(count - 1), cursorPosition)) * spacing)
+        }
+        .frame(width: 10 + spacing * CGFloat(max(0, count - 1)), height: expanded ? 27 : 17, alignment: .leading)
+        .padding(.horizontal, expanded ? 10 : 7)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 0.7))
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.87), value: expanded)
+        .padding(.bottom, CGFloat(layout.resolvedCapsuleBottomInset))
+        .frame(width: min(screenWidth, 112), height: min(46, layout.capsuleClearanceValue), alignment: .bottom)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .updating($pressed) { _, active, _ in active = true }
+            .onChanged { value in
+                if startIndex == nil { startIndex = index }
+                scrubbing = true
+                let dx = value.translation.width
+                let direction = WatchPaging.lock(axis, x: dx, y: value.translation.height, threshold: 6)
+                axis = direction
+                guard direction == .horizontal else { return }
+                let next = WatchPaging.scrub(index: startIndex ?? index, delta: dx,
+                                             startX: value.startLocation.x, width: screenWidth, count: count)
+                cursor = next
+                if Int(next.rounded()) != index { select(Int(next.rounded()), false) }
+            }
+            .onEnded { value in
+                let isTap = axis == .undecided && abs(value.translation.width) < 6 && abs(value.translation.height) < 6
+                reset()
+                if isTap { select(0, index == 1) }
+            })
+        .onChange(of: pressed) { _, down in if !down { reset() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("页码，轻点回首页")
+        .accessibilityValue("第 \(index + 1) 页，共 \(count) 页")
+        .accessibilityAction { select(0, false) }
+        .accessibilityAdjustableAction { direction in
+            select(WatchPaging.advance(index, by: direction == .increment ? 1 : -1, count: count), true)
+        }
+    }
+
+    private func reset() {
+        axis = .undecided
+        cursor = nil
+        startIndex = nil
+        scrubbing = false
     }
 }

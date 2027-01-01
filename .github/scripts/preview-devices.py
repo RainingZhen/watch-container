@@ -7,6 +7,7 @@ import struct
 import sys
 
 out = Path("preview")
+extra = ["cooking-detail", "todo-detail", "order", "scrub"]
 
 
 def load(path):
@@ -22,6 +23,7 @@ def prepare():
     (out / "pages.txt").write_text("".join(
         f"{i:02d} {name}\n" for i, name in enumerate(ids, 1)
     ))
+    (out / "pages.txt").open("a").writelines(f"{i:02d} {name}\n" for i, name in enumerate(extra, 11))
     devices = load(out / "devices.json")["devicetypes"]
     runtimes = load(out / "runtimes.json")["runtimes"]
     runtimes = sorted((r for r in runtimes
@@ -54,7 +56,7 @@ def verify():
         if digest in seen:
             raise ValueError(f"{name}: duplicated screenshot")
         seen.add(digest)
-    if len(seen) != 10:
+    if len(seen) != 10 + len(extra):
         raise ValueError("Missing page screenshots")
 
 

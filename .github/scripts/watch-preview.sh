@@ -43,7 +43,15 @@ marker="$container/tmp/selected-page"
 mkdir -p preview/pages
 while read -r number page <&3; do
   echo "Capturing $number $page"
-  SIMCTL_CHILD_WATCH_PREVIEW_PAGE="$page" xcrun simctl launch \
+  base="$page"
+  scene=""
+  case "$page" in
+    cooking-detail) base=cooking; scene="$page" ;;
+    todo-detail) base=todo; scene="$page" ;;
+    order) base=glance; scene="$page" ;;
+    scrub) base=weather; scene="$page" ;;
+  esac
+  SIMCTL_CHILD_WATCH_PREVIEW_PAGE="$base" SIMCTL_CHILD_WATCH_PREVIEW_SCENE="$scene" xcrun simctl launch \
     --terminate-running-process "$watch" "$identifier"
   for ((n=0;n<90;n++)); do
     if [[ -f "$marker" && $(cat "$marker") == "$page" ]]; then break; fi

@@ -3,8 +3,8 @@ import Foundation
 /// 内置样品配置：拉不到在线配置、也没有缓存时用它。与仓库 modules.json 保持一致。
 enum SampleData {
     static let config = AppConfig(
-        version: 5,
-        changelog: "中文日期、分档表冠、紧凑布局，胶囊距底与正文留白可分别调整",
+        version: 6,
+        changelog: "彩绘首页与侧拉总览、分档倒计时、手表快捷入口、做饭与待办详情、本地发件箱",
         title: "我的助理",
         pages: [
             PageConfig(id: "glance", type: "glance", title: "负一屏", icon: "clock.fill"),
@@ -26,19 +26,16 @@ enum SampleData {
             ),
             PageConfig(
                 id: "codex", type: "codex", title: "Codex", icon: "bolt.fill",
-                subtitle: "额度重置盯守",
-                body: "重置落地立刻震动通知",
+                subtitle: "额度记录",
+                body: "仅供参考",
                 rows: [
-                    InfoRow(label: "上次重置", value: "1月1日 09:00"),
-                    InfoRow(label: "状态", value: "第六次已落地"),
-                    InfoRow(label: "下次检查", value: "每6小时"),
-                    InfoRow(label: "盯守", value: "开启中")
+                    InfoRow(label: "上次重置", value: "1月1日 09:00")
                 ]
             ),
             PageConfig(
                 id: "actions", type: "actions", title: "快捷按钮", icon: "square.grid.2x2.fill",
-                subtitle: "点一下，我后台处理",
-                body: "结果 Bark 推回手表",
+                subtitle: "选择一项，保存到发件箱",
+                body: "仅在确认后发送到私有仓库",
                 actions: [
                     ActionItem(id: "check-quota", title: "查额度", icon: "bolt.fill"),
                     ActionItem(id: "record-expense", title: "记一笔", icon: "pencil.and.list.clipboard"),
@@ -47,16 +44,12 @@ enum SampleData {
                 ]
             ),
             PageConfig(
-                id: "parcel", type: "parcel", title: "取快递", icon: "shippingbox.fill",
-                subtitle: "潇影大厦 1号京小柜",
-                body: "你发截图给我，我提取取件码更新到这里",
-                code: "8-2-7315", location: "潇影大厦 1号京小柜",
-                detail: "中通 · 良品壹面"
+                id: "parcel", type: "parcel", title: "取快递", icon: "shippingbox.fill"
             ),
             PageConfig(
                 id: "weather", type: "weather", title: "长沙", icon: "cloud.fill",
                 subtitle: "阴 · 最高 8°C 最低 1°C",
-                body: "早上抬腕就看",
+                body: "仅供参考",
                 rows: [
                     InfoRow(label: "气温", value: "3°C"),
                     InfoRow(label: "穿衣", value: "厚外套+毛衣"),
@@ -66,12 +59,12 @@ enum SampleData {
             ),
             PageConfig(
                 id: "voice", type: "voice", title: "说给 Muse", icon: "mic.fill",
-                subtitle: "灵感随口说，我后台办",
-                body: "点输入框说话，发送后我后台处理，办完震动告诉你"
+                subtitle: "用语音或键盘记下想法",
+                body: "保存在手表，发送前逐条确认"
             ),
             PageConfig(
                 id: "cooking", type: "cooking", title: "做饭 SOP", icon: "frying.pan.fill",
-                subtitle: "一页一步 · 转表冠下一步，手湿不用碰屏",
+                subtitle: "约 50 分钟",
                 body: "计时预设：高压锅 20 分 · 焯水 3 分 · 静置 10 分",
                 steps: [
                     CookStep(title: "牛腩切大块", note: "顺纹切 4-5cm，太小炖完会散"),
@@ -81,7 +74,7 @@ enum SampleData {
                     CookStep(title: "加水高压锅 20 分", note: "水没过肉面，压好自然泄压"),
                     CookStep(title: "下番茄土豆再炖 10 分", note: "土豆切滚刀，最后放不易碎"),
                     CookStep(title: "尝咸淡收汁", note: "少量多次加盐，汁浓了关火")
-                ]
+                ], detail: "番茄土豆炖牛腩"
             ),
             PageConfig(
                 id: "todo", type: "todo", title: "Muse 待办", icon: "checklist",
@@ -99,7 +92,6 @@ enum SampleData {
             countdownPageId: "rail-ticket", todoPageId: "todo",
             skincarePageId: "skincare", codexPageId: "codex"
         ),
-        channel: ChannelConfig(repo: "RainingZhen/watch-container", issueLabel: "watch-action"),
         layout: LayoutConfig(fontScale: 1.0, titleScale: 1.0, spacing: 7,
                              capsuleClearance: 34, capsuleBottomInset: 4)
     )

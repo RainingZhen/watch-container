@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 #if os(watchOS)
 import WidgetKit
 #endif
@@ -22,6 +23,10 @@ enum SharedStorage {
         return "group." + mainId
     }
 
+    #if STORE_CHECKS
+    static let defaults = UserDefaults(suiteName: "AssistantTests." + UUID().uuidString)!
+    static var cacheFileURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    #else
     static var defaults: UserDefaults {
         UserDefaults(suiteName: appGroupId) ?? .standard
     }
@@ -37,13 +42,43 @@ enum SharedStorage {
         return docs.appendingPathComponent("modules-cache.json")
     }
 
+    #endif
+
     static func loadCachedConfig() -> AppConfig? {
-        guard let data = try? Data(contentsOf: cacheFileURL) else { return nil }
-        return try? JSONDecoder().decode(AppConfig.self, from: data)
+        guard let data = try? Data(contentsOf: cacheFileURL),
+              let config = try? JSONDecoder().decode(AppConfig.self, from: data),
+              config.isUsable else { return nil }
+        return config
     }
 
-    static func saveCachedConfig(_ data: Data) {
-        try? data.write(to: cacheFileURL, options: .atomic)
+    // 只共享来源类别，不把用户配置地址写入小组件的共享容器。
+    private static let customCacheKey = "cacheFromPersonalSource"
+    static func noteLegacySource(custom: Bool) {
+        if defaults.object(forKey: customCacheKey) == nil,
+           FileManager.default.fileExists(atPath: cacheFileURL.path) {
+            defaults.set(custom, forKey: customCacheKey)
+        }
+    }
+
+    static func currentConfig() -> AppConfig {
+        var bundled = SampleData.config
+        guard let saved = loadCachedConfig() else { return bundled }
+        // 自定义来源单独管理版本。默认源才跟随内置版本升级。
+        guard !defaults.bool(forKey: customCacheKey), saved.version < bundled.version else { return saved }
+        if saved.layout != nil { bundled.layout = saved.resolvedLayout }
+        bundled.keepLocalParcels(from: saved)
+        for index in bundled.pages.indices where bundled.pages[index].type == "todo" {
+            if let old = saved.page(id: bundled.pages[index].id), old.type == "todo" {
+                bundled.pages[index].items = old.items
+            }
+        }
+        return bundled
+    }
+
+    static func saveCachedConfig(_ config: AppConfig, custom: Bool) throws {
+        let data = try JSONEncoder().encode(config)
+        try data.write(to: cacheFileURL, options: .atomic)
+        defaults.set(custom, forKey: customCacheKey)
     }
 }
 
@@ -55,8 +90,6 @@ enum UpdateMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// 本地状态：勾选、待办完成/删除、页面顺序、提醒、通道队列。
-/// 全部存共享 defaults（小组件可读），key 带页面 id。
 enum LocalState {
     private static var defaults: UserDefaults { SharedStorage.defaults }
 
@@ -69,12 +102,40 @@ enum LocalState {
         reloadWidgets()
     }
 
-    static func checkedCount(page: PageConfig) -> Int {
-        (page.items ?? []).filter { isChecked(pageId: page.id, itemId: $0.id) }.count
+    // 待办沿用旧键。护肤旧键不含日期，保留但不把它算作今天的记录。
+    static func isChecked(page: PageConfig, itemId: String, at date: Date = .now) -> Bool {
+        guard page.type == "skincare" else {
+            return isChecked(pageId: page.id, itemId: itemId)
+        }
+        guard let saved = defaults.object(forKey: "daily.\(page.id).\(itemId)") as? Date else {
+            return false
+        }
+        return Calendar.current.isDate(saved, inSameDayAs: date)
     }
 
-    static func remainingCount(page: PageConfig) -> Int {
-        (page.items ?? []).count - checkedCount(page: page)
+    static func setChecked(_ checked: Bool, page: PageConfig, itemId: String, at date: Date = .now) {
+        guard page.type == "skincare" else {
+            setChecked(checked, pageId: page.id, itemId: itemId)
+            return
+        }
+        let key = "daily.\(page.id).\(itemId)"
+        if checked { defaults.set(date, forKey: key) }
+        else { defaults.removeObject(forKey: key) }
+        reloadWidgets()
+    }
+
+    static func visibleItems(page: PageConfig) -> [ChecklistItem] {
+        let items = page.items ?? []
+        guard page.type == "todo" else { return items }
+        return items.filter { !isDeleted(pageId: page.id, itemId: $0.id) }
+    }
+
+    static func checkedCount(page: PageConfig, at date: Date = .now) -> Int {
+        visibleItems(page: page).filter { isChecked(page: page, itemId: $0.id, at: date) }.count
+    }
+
+    static func remainingCount(page: PageConfig, at date: Date = .now) -> Int {
+        visibleItems(page: page).filter { !isChecked(page: page, itemId: $0.id, at: date) }.count
     }
 
     static func isDeleted(pageId: String, itemId: String) -> Bool {
@@ -86,7 +147,19 @@ enum LocalState {
         reloadWidgets()
     }
 
-    /// 页面顺序（页 id 数组，负一屏恒第一由调用方保证）。
+    /// v5 的全局 parcelDone 缺少单号，不能用它推断新包裹的状态。
+    static func parcelDone(page: PageConfig) -> Bool {
+        guard !page.parcelCode.isEmpty else { return false }
+        return defaults.stringArray(forKey: "pickedUp.\(page.id)") == [page.parcelCode, page.location ?? ""]
+    }
+
+    static func setParcelDone(_ done: Bool, page: PageConfig) {
+        guard !page.parcelCode.isEmpty else { return }
+        let key = "pickedUp.\(page.id)"
+        if done { defaults.set([page.parcelCode, page.location ?? ""], forKey: key) }
+        else { defaults.removeObject(forKey: key) }
+    }
+
     static var pageOrder: [String] {
         get { defaults.stringArray(forKey: "pageOrder") ?? [] }
         set { defaults.set(newValue, forKey: "pageOrder") }
@@ -95,10 +168,33 @@ enum LocalState {
     static func flag(_ key: String) -> Bool { defaults.bool(forKey: key) }
     static func setFlag(_ value: Bool, key: String) { defaults.set(value, forKey: key) }
 
-    /// 通道离线队列：没 token / 没网时先存本地，有机会再发。
+    /// 手表和 Siri 共用原队列。不自动重发，不把重复点击变成多次投递。
+    private static let queueLock = NSLock()
     static var channelQueue: [String] {
-        get { defaults.stringArray(forKey: "channelQueue") ?? [] }
-        set { defaults.set(newValue, forKey: "channelQueue") }
+        defaults.stringArray(forKey: "channelQueue") ?? []
+    }
+
+    @discardableResult
+    static func enqueue(action: String, payload: String) -> Bool {
+        let body = payload.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return false }
+        let record = "[\(action)] \(body)"
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        var queue = channelQueue
+        if queue.contains(record) { return true }
+        queue.append(record)
+        defaults.set(queue, forKey: "channelQueue")
+        return channelQueue.contains(record)
+    }
+
+    static func discard(record: String) {
+        queueLock.lock()
+        defer { queueLock.unlock() }
+        var queue = channelQueue
+        guard let index = queue.firstIndex(of: record) else { return }
+        queue.remove(at: index)
+        defaults.set(queue, forKey: "channelQueue")
     }
 
     static func reloadWidgets() {
@@ -108,120 +204,144 @@ enum LocalState {
     }
 }
 
-/// 配置拉取、缓存与更新策略。
-/// 启动：缓存 → 内置样品 → 在线检查。离线时用缓存，不崩。
+/// 所有更新先校验，成功写入缓存后才发布给界面和小组件。
 @MainActor
 final class ConfigStore: ObservableObject {
     static let defaultConfigURL =
         "https://raw.githubusercontent.com/RainingZhen/watch-container/main/modules.json"
 
     @Published var config: AppConfig
-    /// 等用户确认的新配置（手动/混合模式下结构变化时）。
-    @Published var pendingConfig: AppConfig?
+    @Published private(set) var pendingConfig: AppConfig?
     @Published var statusText: String = ""
-    @Published var isChecking = false
+    @Published private(set) var isChecking = false
     @Published var configURLString: String {
-        didSet { UserDefaults.standard.set(configURLString, forKey: "configURL") }
+        didSet {
+            guard oldValue != configURLString else { return }
+            preferences.set(configURLString, forKey: "configURL")
+            pendingConfig = nil
+            activeRequest = nil
+            isChecking = false
+            statusText = "地址已变更，请检查更新"
+        }
     }
     @Published var updateMode: UpdateMode {
-        didSet { UserDefaults.standard.set(updateMode.rawValue, forKey: "updateMode") }
+        didSet { preferences.set(updateMode.rawValue, forKey: "updateMode") }
     }
-    /// GitHub token 占位：用户在设置里填，只存本地，绝不硬编码。
     @Published var githubToken: String {
-        didSet { UserDefaults.standard.set(githubToken, forKey: "githubToken") }
+        didSet { preferences.set(githubToken, forKey: "githubToken") }
+    }
+    /// 发件目标由用户在表上指定。在线配置没有设置发件目标的权限。
+    @Published var privateRepo: String {
+        didSet { preferences.set(privateRepo, forKey: "privateRepo") }
     }
 
-    private var pendingData: Data?
+    private let preferences: UserDefaults
+    private var activeRequest: UUID?
 
-    init() {
-        self.configURLString =
-            UserDefaults.standard.string(forKey: "configURL") ?? Self.defaultConfigURL
+    init(preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        let source = preferences.string(forKey: "configURL") ?? Self.defaultConfigURL
+        self.configURLString = source
         self.updateMode =
-            UpdateMode(rawValue: UserDefaults.standard.string(forKey: "updateMode") ?? "") ?? .hybrid
-        self.githubToken = UserDefaults.standard.string(forKey: "githubToken") ?? ""
-        self.config = SharedStorage.loadCachedConfig() ?? SampleData.config
+            UpdateMode(rawValue: preferences.string(forKey: "updateMode") ?? "") ?? .hybrid
+        self.githubToken = preferences.string(forKey: "githubToken") ?? ""
+        self.privateRepo = preferences.string(forKey: "privateRepo") ?? ""
+        SharedStorage.noteLegacySource(custom: source != Self.defaultConfigURL)
+        self.config = SharedStorage.currentConfig()
     }
 
     var hasPendingUpdate: Bool { pendingConfig != nil }
 
-    /// 按用户保存的顺序排页面，负一屏固定第一；配置里新增的页追加到末尾。
+    /// 负一屏和首页固定，其余按本机顺序排列。新增页保持配置中的相对顺序。
     var orderedPages: [PageConfig] {
         let order = LocalState.pageOrder
-        let glance = config.pages.filter { $0.type == "glance" }
-        let rest = config.pages.filter { $0.type != "glance" }
-        let sorted = rest.sorted { a, b in
-            let ia = order.firstIndex(of: a.id) ?? Int.max
-            let ib = order.firstIndex(of: b.id) ?? Int.max
-            return ia < ib
+        let fixed = config.pages.filter { $0.type == "glance" } +
+            config.pages.filter { $0.id == "rail-ticket" }
+        let rest = config.pages.filter { $0.type != "glance" && $0.id != "rail-ticket" }
+        return fixed + rest.sorted {
+            (order.firstIndex(of: $0.id) ?? Int.max) < (order.firstIndex(of: $1.id) ?? Int.max)
         }
-        return glance + sorted
     }
 
     func savePageOrder(_ ids: [String]) {
-        LocalState.pageOrder = ids
+        let movable = Set(config.pages.filter { $0.type != "glance" && $0.id != "rail-ticket" }.map(\.id))
+        LocalState.pageOrder = ids.filter { movable.contains($0) }
         objectWillChange.send()
-        // 顺序回流：经通道发回 Muse，下次推配置不覆盖用户顺序。
-        Task { await ChannelService.shared.send(
-            action: "page-order", payload: ids.joined(separator: ","), store: self) }
     }
 
-    /// 检查更新。manual=true 是用户点了「检查更新」。
+    /// 旧请求即使在切换地址后才返回，也不可覆盖新来源的状态或缓存。
     func checkForUpdate(manual: Bool) async {
-        guard let url = URL(string: configURLString) else {
-            statusText = "配置地址无效，用的是缓存"
+        guard !isChecking else { return }
+        guard let url = URL(string: configURLString),
+              url.scheme?.lowercased() == "https", url.host != nil else {
+            statusText = "配置地址无效，请检查 HTTPS 地址"
             return
         }
+        let id = UUID()
+        activeRequest = id
         isChecking = true
-        defer { isChecking = false }
+        defer {
+            if activeRequest == id {
+                activeRequest = nil
+                isChecking = false
+            }
+        }
         do {
             var request = URLRequest(url: url)
             request.cachePolicy = .reloadIgnoringLocalCacheData
             request.timeoutInterval = 15
             let (data, response) = try await URLSession.shared.data(for: request)
-            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-                statusText = "检查失败（HTTP \(http.statusCode)），用的是缓存"
+            guard activeRequest == id else { return }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                statusText = "下载失败，保留当前配置"
                 return
             }
-            let decoded = try JSONDecoder().decode(AppConfig.self, from: data)
-            guard decoded.version > config.version else {
-                if manual { statusText = "已是最新 · \(updateMode.rawValue)更新" }
-                pendingConfig = nil
-                pendingData = nil
-                return
-            }
-            let structureChanged =
-                decoded.structureSignature != config.structureSignature
-            let shouldAutoApply: Bool
-            switch updateMode {
-            case .auto: shouldAutoApply = true
-            case .manual: shouldAutoApply = false
-            case .hybrid: shouldAutoApply = !structureChanged
-            }
-            if shouldAutoApply {
-                apply(decoded, data: data)
-                statusText = "已更新到 v\(decoded.version)"
-            } else {
-                pendingConfig = decoded
-                pendingData = data
-                statusText = "有新版本 v\(decoded.version)，点更新应用"
-            }
+            receive(data, manual: manual)
         } catch {
-            statusText = "检查失败（离线？），用的是缓存"
+            if activeRequest == id { statusText = "网络检查失败，保留当前配置" }
         }
     }
 
-    /// 用户确认后应用待更新配置。
-    func applyPendingUpdate() {
-        guard let pending = pendingConfig, let data = pendingData else { return }
-        apply(pending, data: data)
-        statusText = "已更新到 v\(pending.version)"
-        pendingConfig = nil
-        pendingData = nil
+    func receive(_ data: Data, manual: Bool) {
+        guard let decoded = try? JSONDecoder().decode(AppConfig.self, from: data), decoded.isUsable else {
+            statusText = "配置无效，保留当前版本"
+            return
+        }
+        guard decoded.version > config.version else {
+            pendingConfig = nil
+            if manual {
+                statusText = decoded.version == config.version
+                    ? "配置已是最新" : "线上版本较旧，保留 v\(config.version)"
+            }
+            return
+        }
+        let structureChanged = decoded.structureSignature != config.structureSignature
+        pendingConfig = decoded
+        if updateMode == .auto || (updateMode == .hybrid && !structureChanged) {
+            applyPendingUpdate()
+        } else {
+            statusText = "有新版本 v\(decoded.version)，待确认"
+        }
     }
 
-    private func apply(_ newConfig: AppConfig, data: Data) {
-        config = newConfig
-        SharedStorage.saveCachedConfig(data)
+    @discardableResult
+    func applyPendingUpdate() -> Bool {
+        guard var pending = pendingConfig, pending.version > config.version else {
+            pendingConfig = nil
+            statusText = "无需更新"
+            return false
+        }
+        pending.keepLocalParcels(from: config)
+        do {
+            try SharedStorage.saveCachedConfig(pending, custom: configURLString != Self.defaultConfigURL)
+        } catch {
+            statusText = "无法保存，仍在用 v\(config.version)"
+            return false
+        }
+        config = pending
+        pendingConfig = nil
+        statusText = "已更新到 v\(pending.version)"
         LocalState.reloadWidgets()
+        return true
     }
 }
