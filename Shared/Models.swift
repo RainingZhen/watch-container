@@ -123,7 +123,7 @@ struct LayoutConfig: Codable {
     var spacing: Double?
     /// 卡片圆角（pt）。nil 时各卡片用自身默认圆角；设了则统一覆盖，钳制 0–32
     var cardCornerRadius: Double?
-    /// 正文为胶囊保留的高度（pt），默认 26，钳制 0–80
+    /// 正文为胶囊保留的高度（pt），默认 34，钳制 0–80
     var capsuleClearance: Double?
     /// 胶囊可见外缘到屏幕底边的距离，独立于正文留白和点击区域。
     var capsuleBottomInset: Double?
@@ -148,7 +148,7 @@ struct LayoutConfig: Codable {
     var resolvedFontScale: Double { clamped(fontScale, 1.0, 0.8...1.2) }
     var resolvedTitleScale: Double { clamped(titleScale, 1.0, 0.8...1.3) }
     var resolvedSpacing: Double { clamped(spacing, 7, 0...16) }
-    var resolvedCapsuleClearance: Double { clamped(capsuleClearance, 26, 0...80) }
+    var resolvedCapsuleClearance: Double { clamped(capsuleClearance, 34, 0...80) }
     var resolvedCapsuleBottomInset: Double { clamped(capsuleBottomInset, 4, 0...24) }
 
     /// 卡片圆角：配置设了用配置值（钳制），没设用该卡片自身默认值。

@@ -45,8 +45,10 @@ jobs:
           app=build/Build/Products/Release-iphoneos/WatchContainer.app
           watch="$app/Watch/WatchContainerWatch.app"
           widget="$watch/PlugIns/WatchWidget.appex"
+          build_number=$(ruby -ryaml -e 'puts YAML.load_file("project.yml").dig("settings", "base", "CURRENT_PROJECT_VERSION")')
           for bundle in "$app" "$watch" "$widget"; do
             test "$(plutil -extract CFBundleDisplayName raw "$bundle/Info.plist")" = Assistant
+            test "$(plutil -extract CFBundleVersion raw "$bundle/Info.plist")" = "$build_number"
             test -s "$bundle/$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")"
           done
           mkdir -p Payload

@@ -101,6 +101,6 @@ enum SampleData {
         ),
         channel: ChannelConfig(repo: "RainingZhen/watch-container", issueLabel: "watch-action"),
         layout: LayoutConfig(fontScale: 1.0, titleScale: 1.0, spacing: 7,
-                             capsuleClearance: 26, capsuleBottomInset: 4)
+                             capsuleClearance: 34, capsuleBottomInset: 4)
     )
 }

@@ -240,7 +240,7 @@
     "fontScale": 1.0,
     "titleScale": 1.0,
     "spacing": 7,
-    "capsuleClearance": 26,
+    "capsuleClearance": 34,
     "capsuleBottomInset": 4
   }
 }

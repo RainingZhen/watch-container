@@ -46,18 +46,26 @@ struct PageView: View {
     }
 }
 
+extension View {
+    /// 标题与右上角的系统时间同行，左上角避开表盘圆角。
+    func watchHeading() -> some View {
+        self.lineLimit(1).minimumScaleFactor(0.75)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .padding(.leading, 12)
+            .padding(.trailing, 52)
+    }
+}
+
 /// 让常规内容直接排在一屏内，不让滚动容器与翻页表冠抢焦点。
 /// 仅在较小屏幕、放大字号或在线内容过长时保留触摸滚动。
 private struct FittedPage<Content: View>: View {
     @Environment(\.watchLayout) private var layout
     let inset: CGFloat
-    let alignment: Alignment
     let content: Content
 
-    init(inset: CGFloat = 6, alignment: Alignment = .topLeading,
+    init(inset: CGFloat = 8,
          @ViewBuilder content: () -> Content) {
         self.inset = inset
-        self.alignment = alignment
         self.content = content()
     }
 
@@ -69,7 +77,8 @@ private struct FittedPage<Content: View>: View {
             }
             .focusable(false)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, 12)
         .padding(.horizontal, inset)
         .padding(.bottom, layout.capsuleClearanceValue)
     }
@@ -122,6 +131,7 @@ struct GlanceView: View {
                         .buttonStyle(PressableStyle())
                     }
                 }
+                .watchHeading()
                 // 抢票倒计时主卡（16 天是抢票，不是回家）
                 Button { jump(toType: "countdown") } label: {
                     HStack {
@@ -258,12 +268,13 @@ struct CountdownView: View {
     @State private var reminded = LocalState.flag("railReminderSet")
 
     var body: some View {
-        FittedPage(inset: 10, alignment: .bottomLeading) {
-            VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
+        FittedPage(inset: 10) {
+            VStack(alignment: .leading, spacing: layout.spacingValue) {
                 Label(page.title, systemImage: page.symbolName)
                     .font(layout.titleFont())
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .shadow(color: .black.opacity(0.5), radius: 3)
+                    .watchHeading()
                 Text("\(page.daysRemaining ?? 0) 天")
                     .font(layout.font(40, .heavy)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -329,6 +340,7 @@ struct SkincareView: View {
                         .fixedSize()
                 }
                 .shadow(color: .black.opacity(0.6), radius: 3)
+                .watchHeading()
 
                 // 45 mm 的四个日常项目排成两行，卡片整块可点击。
                 let column = GridItem(.flexible(), spacing: layout.spacingValue)
@@ -391,6 +403,7 @@ struct InfoRowsView: View {
         FittedPage {
             VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
+                    .watchHeading()
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(13)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -405,7 +418,7 @@ struct InfoRowsView: View {
                             .lineLimit(1).minimumScaleFactor(0.65)
                             .multilineTextAlignment(.trailing)
                     }
-                    .padding(.vertical, layout.spacingValue * 0.5)
+                    .padding(.vertical, layout.spacingValue * 0.4)
                     .padding(.horizontal, 6)
                     .overlay(alignment: .bottom) {
                         Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
@@ -432,6 +445,7 @@ struct ActionsView: View {
         FittedPage {
             VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
+                    .watchHeading()
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(13)).foregroundStyle(.secondary)
                         .lineLimit(1).minimumScaleFactor(0.8)
@@ -487,11 +501,12 @@ struct ParcelView: View {
         FittedPage {
             VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
+                    .watchHeading()
                 Text(page.location ?? page.subtitle ?? "")
                     .font(layout.font(13)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(page.code ?? "暂无取件码")
-                    .font(layout.font(34, .heavy)).monospacedDigit()
+                    .font(layout.font(31, .heavy)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.55)
                 if let detail = page.detail {
                     Text(detail).font(layout.font(13))
@@ -545,6 +560,7 @@ struct VoiceView: View {
         FittedPage {
             VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
+                    .watchHeading()
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(13)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -605,6 +621,7 @@ struct CookingView: View {
                             .fixedSize()
                     }
                 }
+                .watchHeading()
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -652,6 +669,7 @@ struct CookingView: View {
                 }
                 if let body = page.body {
                     Text(body).font(layout.font(11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }

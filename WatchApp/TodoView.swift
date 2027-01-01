@@ -22,7 +22,7 @@ struct TodoView: View {
     var body: some View {
         ZStack {
             VStack(alignment: .leading, spacing: layout.spacingValue * 0.35) {
-                HStack(spacing: layout.spacingValue) {
+                HStack(spacing: layout.spacingValue * 0.65) {
                     ZStack {
                         Circle()
                             .stroke(Color.white.opacity(0.15), lineWidth: 3)
@@ -48,8 +48,9 @@ struct TodoView: View {
                         .fixedSize()
                         .accessibilityLabel("已完成 \(doneCount) 项，共 \(visibleItems.count) 项")
                 }
+                .watchHeading()
                 .padding(.horizontal, 6)
-                .padding(.top, 2)
+                .padding(.top, 11)
 
                 List {
                     ForEach(visibleItems) { item in
@@ -78,11 +79,8 @@ struct TodoView: View {
                 }
                 .listStyle(.plain)
                 .environment(\.defaultMinListRowHeight, 40)
-                // 底部留白走 safeAreaInset：列表占满高度，
-                // 最后一行滚到底时才避开胶囊，不压缩可视区。
-                .safeAreaInset(edge: .bottom) {
-                    Color.clear.frame(height: layout.capsuleClearanceValue)
-                }
+                .clipped()
+                .padding(.bottom, layout.capsuleClearanceValue)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if confettiKey > 0 {

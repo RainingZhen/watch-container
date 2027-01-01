@@ -41,7 +41,10 @@ extension LayoutConfig {
                 weight: weight)
     }
     var spacingValue: CGFloat { CGFloat(resolvedSpacing) }
-    var capsuleClearanceValue: CGFloat { CGFloat(resolvedCapsuleClearance) }
+    // 正文与胶囊的点击区分开，即使调高胶囊也不会盖住底排操作。
+    var capsuleClearanceValue: CGFloat {
+        max(CGFloat(resolvedCapsuleClearance), CGFloat(resolvedCapsuleBottomInset) + 24)
+    }
     func radius(_ fallback: CGFloat) -> CGFloat {
         CGFloat(cornerRadius(default: Double(fallback)))
     }
@@ -101,12 +104,15 @@ struct RootView: View {
                 ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                     PageView(page: page, selection: $selection,
                              cookStepIndex: $cookStepIndex)
+                        .ignoresSafeArea(.container, edges: .vertical)
                         .tag(index)
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
-        // 只有胶囊延伸到屏幕底边。固定的表冠焦点跟随胶囊，不重建 TabView。
+        // 全屏排版，给系统时间和底部胶囊各留一次空间。
+        .ignoresSafeArea(.container, edges: .vertical)
+        // 固定的表冠焦点跟随胶囊，不重建 TabView。
         .overlay {
             PageIndicator(selection: $selection, count: pages.count)
                 .focusable(crownCount > 1)
@@ -194,8 +200,8 @@ struct PageIndicator: View {
         .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
         .scaleEffect(dragging ? 1.12 : 1, anchor: .bottom)
         .padding(.bottom, CGFloat(layout.resolvedCapsuleBottomInset))
-        // 视觉位置在热区内独立调整，保留整块 120×44 的点按及快速拖动。
-        .frame(width: 120, height: 44, alignment: .bottom)
+        // 保留宽热区，纵向只响应正文下方的点按及快速拖动。
+        .frame(width: 120, height: min(48, layout.capsuleClearanceValue), alignment: .bottom)
         .contentShape(Rectangle())
         .highPriorityGesture(
             DragGesture(minimumDistance: 0)
