@@ -3,8 +3,8 @@ import Foundation
 /// 内置样品配置：拉不到在线配置、也没有缓存时用它。与仓库 modules.json 保持一致。
 enum SampleData {
     static let config = AppConfig(
-        version: 2,
-        changelog: "十页正式版：负一屏/抢票倒计时/护肤/Codex/快捷按钮/取快递/天气/说给 Muse/做饭 SOP/待办",
+        version: 4,
+        changelog: "布局参数在线可调：字号/间距/圆角/胶囊留白改配置即可生效",
         title: "我的助理",
         pages: [
             PageConfig(id: "glance", type: "glance", title: "负一屏", icon: "clock.fill"),
@@ -29,8 +29,8 @@ enum SampleData {
                 subtitle: "额度重置盯守",
                 body: "重置落地立刻震动通知",
                 rows: [
-                    InfoRow(label: "上次重置", value: "12月30日 09:37"),
-                    InfoRow(label: "状态", value: "近期最后一次"),
+                    InfoRow(label: "上次重置", value: "1月1日 09:00"),
+                    InfoRow(label: "状态", value: "第六次已落地"),
                     InfoRow(label: "下次检查", value: "每6小时"),
                     InfoRow(label: "盯守", value: "开启中")
                 ]
@@ -99,6 +99,8 @@ enum SampleData {
             countdownPageId: "rail-ticket", todoPageId: "todo",
             skincarePageId: "skincare", codexPageId: "codex"
         ),
-        channel: ChannelConfig(repo: "RainingZhen/watch-container", issueLabel: "watch-action")
+        channel: ChannelConfig(repo: "RainingZhen/watch-container", issueLabel: "watch-action"),
+        layout: LayoutConfig(fontScale: 1.0, titleScale: 1.0, spacing: 7,
+                             capsuleClearance: 50)
     )
 }

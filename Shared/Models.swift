@@ -9,6 +9,11 @@ struct AppConfig: Codable {
     var pages: [PageConfig]
     var widget: WidgetConfig?
     var channel: ChannelConfig?
+    /// 布局参数（在线可调）。旧配置无此段时为 nil，渲染用默认值。
+    var layout: LayoutConfig? = nil
+
+    /// 解析后的布局参数（缺失/越界都钳制到安全范围，解码失败不崩）。
+    var resolvedLayout: LayoutConfig { layout ?? LayoutConfig() }
 
     func page(id: String) -> PageConfig? { pages.first { $0.id == id } }
     func page(type: String) -> PageConfig? { pages.first { $0.type == type } }
@@ -97,5 +102,46 @@ struct PageConfig: Codable, Identifiable {
     var daysRemaining: Int? {
         guard let target = parsedTargetDate else { return nil }
         return max(0, Int(ceil(target.timeIntervalSinceNow / 86400)))
+    }
+}
+
+/// 布局参数段：全部 optional，缺哪个用哪个的默认值。
+/// 改这些只算「数据更新」，混合模式自动同步，不等用户确认。
+struct LayoutConfig: Codable {
+    /// 字号缩放，默认 1.0，钳制 0.8–1.2
+    var fontScale: Double?
+    /// 标题字号额外缩放，默认 1.0，钳制 0.8–1.3
+    var titleScale: Double?
+    /// 页面元素间距（pt），默认 7，钳制 0–16
+    var spacing: Double?
+    /// 卡片圆角（pt）。nil 时各卡片用自身默认圆角；设了则统一覆盖，钳制 0–32
+    var cardCornerRadius: Double?
+    /// 底部胶囊留白（pt），默认 50，钳制 0–80
+    var capsuleClearance: Double?
+
+    init(fontScale: Double? = nil, titleScale: Double? = nil,
+         spacing: Double? = nil, cardCornerRadius: Double? = nil,
+         capsuleClearance: Double? = nil) {
+        self.fontScale = fontScale
+        self.titleScale = titleScale
+        self.spacing = spacing
+        self.cardCornerRadius = cardCornerRadius
+        self.capsuleClearance = capsuleClearance
+    }
+
+    private func clamped(_ value: Double?, _ fallback: Double,
+                         _ range: ClosedRange<Double>) -> Double {
+        guard let value, value.isFinite else { return fallback }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    var resolvedFontScale: Double { clamped(fontScale, 1.0, 0.8...1.2) }
+    var resolvedTitleScale: Double { clamped(titleScale, 1.0, 0.8...1.3) }
+    var resolvedSpacing: Double { clamped(spacing, 7, 0...16) }
+    var resolvedCapsuleClearance: Double { clamped(capsuleClearance, 50, 0...80) }
+
+    /// 卡片圆角：配置设了用配置值（钳制），没设用该卡片自身默认值。
+    func cornerRadius(default fallback: Double) -> Double {
+        clamped(cardCornerRadius, fallback, 0...32)
     }
 }
