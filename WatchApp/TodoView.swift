@@ -3,6 +3,7 @@ import WatchKit
 
 /// Muse 待办：实色卡、进度环、点圆圈完成、右滑完成、左滑删除、撒花（简化粒子）。
 struct TodoView: View {
+    @Environment(\.watchLayout) private var layout
     let page: PageConfig
     @State private var doneMap: [String: Bool] = [:]
     @State private var deletedIds: Set<String> = []
@@ -20,7 +21,7 @@ struct TodoView: View {
 
     var body: some View {
         ZStack {
-            VStack(spacing: 4) {
+            VStack(spacing: max(0, layout.spacingValue - 3)) {
                 HStack(spacing: 10) {
                     ZStack {
                         Circle()
@@ -32,13 +33,13 @@ struct TodoView: View {
                             .rotationEffect(.degrees(-90))
                             .animation(.easeOut(duration: 0.3), value: progress)
                         Text("\(Int(progress * 100))%")
-                            .font(.caption2.bold()).monospacedDigit()
+                            .font(layout.font(11, .bold)).monospacedDigit()
                     }
                     .frame(width: 34, height: 34)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(page.title).font(.footnote.bold())
+                        Text(page.title).font(layout.font(13, .bold))
                         Text("已完成 \(doneCount)/\(visibleItems.count)")
-                            .font(.caption2).foregroundStyle(.secondary)
+                            .font(layout.font(11)).foregroundStyle(.secondary)
                     }
                     Spacer()
                 }
@@ -73,7 +74,7 @@ struct TodoView: View {
                 // 底部留白走 safeAreaInset：列表占满高度，
                 // 最后一行滚到底时才避开胶囊，不压缩可视区。
                 .safeAreaInset(edge: .bottom) {
-                    Color.clear.frame(height: Layout.capsuleClearance)
+                    Color.clear.frame(height: layout.capsuleClearanceValue)
                 }
             }
             if confettiKey > 0 {
@@ -99,18 +100,18 @@ struct TodoView: View {
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                    .font(.headline)
+                    .font(layout.titleFont())
                     .foregroundStyle(isDone
                         ? Color(red: 0.35, green: 0.9, blue: 0.55)
                         : Color.white.opacity(0.7))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
-                        .font(.footnote.bold())
+                        .font(layout.font(13, .bold))
                         .strikethrough(isDone)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                     if let detail = item.detail {
-                        Text(detail).font(.caption2).foregroundStyle(.secondary)
+                        Text(detail).font(layout.font(11)).foregroundStyle(.secondary)
                             .lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }
@@ -118,7 +119,7 @@ struct TodoView: View {
                 Spacer(minLength: 4)
                 if let tag = item.tag {
                     Text(tag)
-                        .font(.caption2)
+                        .font(layout.font(11))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 7).padding(.vertical, 3)
@@ -128,7 +129,7 @@ struct TodoView: View {
             .padding(.vertical, 6)
             .padding(.horizontal, 10)
             .background(Color(red: 0.11, green: 0.11, blue: 0.19),
-                        in: RoundedRectangle(cornerRadius: 18))
+                        in: RoundedRectangle(cornerRadius: layout.radius(18)))
             .opacity(isDone ? 0.55 : 1)
         }
         .buttonStyle(PressableStyle())

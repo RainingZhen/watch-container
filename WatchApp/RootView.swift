@@ -18,11 +18,34 @@ struct FixedBackground: View {
     }
 }
 
-/// 排版常量：底部三点胶囊占位高度，各页内容底部至少留这么多，防遮挡。
-/// 胶囊视觉高约 18pt、距底 6pt，但点击热区高 44pt，
-/// 内容需避开整个热区，故留白 = 44 + 6。
-enum Layout {
-    static let capsuleClearance: CGFloat = 50
+/// 布局参数经环境注入各页：来自在线配置 layout 段，
+/// 无 layout 时全是默认值（胶囊留白 50 = 热区 44 + 距底 6），视觉与修复版一致。
+private struct WatchLayoutKey: EnvironmentKey {
+    static let defaultValue = LayoutConfig()
+}
+
+extension EnvironmentValues {
+    var watchLayout: LayoutConfig {
+        get { self[WatchLayoutKey.self] }
+        set { self[WatchLayoutKey.self] = newValue }
+    }
+}
+
+extension LayoutConfig {
+    /// 正文字体：基准字号 × fontScale
+    func font(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+        .system(size: size * CGFloat(resolvedFontScale), weight: weight)
+    }
+    /// 标题字体：基准字号 × fontScale × titleScale
+    func titleFont(_ size: CGFloat = 17, _ weight: Font.Weight = .semibold) -> Font {
+        .system(size: size * CGFloat(resolvedFontScale * resolvedTitleScale),
+                weight: weight)
+    }
+    var spacingValue: CGFloat { CGFloat(resolvedSpacing) }
+    var capsuleClearanceValue: CGFloat { CGFloat(resolvedCapsuleClearance) }
+    func radius(_ fallback: CGFloat) -> CGFloat {
+        CGFloat(cornerRadius(default: Double(fallback)))
+    }
 }
 
 /// 按钮按压缩放样式（所有按钮统一反馈）。
@@ -65,6 +88,7 @@ struct RootView: View {
             PageIndicator(selection: $selection, count: pages.count)
                 .padding(.bottom, 4)
         }
+        .environment(\.watchLayout, store.config.resolvedLayout)
     }
 
     var body: some View {
@@ -178,6 +202,7 @@ struct PageIndicator: View {
 
 /// 页面顺序编辑：负一屏固定第一，其余拖动排序。
 struct PageOrderView: View {
+    @Environment(\.watchLayout) private var layout
     @EnvironmentObject var store: ConfigStore
     @Environment(\.dismiss) private var dismiss
     @State private var rest: [PageConfig] = []
@@ -186,14 +211,14 @@ struct PageOrderView: View {
         // 标题压成一行、说明去掉，列表占满剩余高度，行高紧凑多露几行。
         VStack(spacing: 4) {
             HStack {
-                Text("页面顺序").font(.footnote.bold())
+                Text("页面顺序").font(layout.font(13, .bold))
                 Spacer()
                 Button("完成") {
                     store.savePageOrder(rest.map(\.id))
                     WKInterfaceDevice.current().play(.success)
                     dismiss()
                 }
-                .font(.footnote.bold())
+                .font(layout.font(13, .bold))
                 .buttonStyle(PressableStyle())
                 .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
             }
@@ -201,14 +226,14 @@ struct PageOrderView: View {
             List {
                 if let glance = store.config.pages.first(where: { $0.type == "glance" }) {
                     Label("\(glance.title)（固定）", systemImage: "pin.fill")
-                        .font(.footnote)
+                        .font(layout.font(13))
                         .foregroundStyle(.secondary)
                         .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
                 }
                 ForEach(Array(rest.enumerated()), id: \.element.id) { index, page in
                     HStack(spacing: 4) {
                         Label(page.title, systemImage: page.symbolName)
-                            .font(.footnote)
+                            .font(layout.font(13))
                             .lineLimit(1).minimumScaleFactor(0.8)
                         Spacer(minLength: 2)
                         Button { move(index, -1) } label: {
@@ -243,6 +268,7 @@ struct PageOrderView: View {
 }
 
 struct SettingsView: View {
+    @Environment(\.watchLayout) private var layout
     @EnvironmentObject var store: ConfigStore
 
     var body: some View {
@@ -254,13 +280,13 @@ struct SettingsView: View {
                     }
                 }
                 Text("混合：数据自动同步，页面结构变化等你确认")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(layout.font(11)).foregroundStyle(.secondary)
                 Button(store.isChecking ? "检查中…" : "检查更新") {
                     Task { await store.checkForUpdate(manual: true) }
                 }
                 if let pending = store.pendingConfig {
                     Text("新版本 v\(pending.version)：\(pending.changelog ?? "")")
-                        .font(.footnote)
+                        .font(layout.font(13))
                     Button("更新到 v\(pending.version)") {
                         store.applyPendingUpdate()
                         WKInterfaceDevice.current().play(.success)
@@ -269,20 +295,20 @@ struct SettingsView: View {
                 }
                 if !store.statusText.isEmpty {
                     Text(store.statusText)
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .font(layout.font(11)).foregroundStyle(.secondary)
                 }
                 Text("当前版本 v\(store.config.version)")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(layout.font(11)).foregroundStyle(.secondary)
             }
             Section("配置地址") {
                 TextField("modules.json 的 URL", text: $store.configURLString)
-                    .font(.footnote)
+                    .font(layout.font(13))
             }
             Section("双向通道") {
                 SecureField("GitHub token（自己填）", text: $store.githubToken)
-                    .font(.footnote)
+                    .font(layout.font(13))
                 Text("按钮动作和语音经 GitHub Issue 发给 Muse。没填 token 时先存本地队列。")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(layout.font(11)).foregroundStyle(.secondary)
             }
         }
         .navigationTitle("设置")
