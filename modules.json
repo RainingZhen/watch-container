@@ -1,6 +1,6 @@
 {
-  "version": 3,
-  "changelog": "在线更新实测：Codex 第六次重置已落地，手表 App 已装机",
+  "version": 4,
+  "changelog": "布局参数在线可调：字号/间距/圆角/胶囊留白改配置即可生效",
   "title": "我的助理",
   "pages": [
     {
@@ -235,5 +235,11 @@
   "channel": {
     "repo": "RainingZhen/watch-container",
     "issueLabel": "watch-action"
+  },
+  "layout": {
+    "fontScale": 1.0,
+    "titleScale": 1.0,
+    "spacing": 7,
+    "capsuleClearance": 50
   }
 }
