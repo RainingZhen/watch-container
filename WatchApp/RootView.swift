@@ -18,8 +18,7 @@ struct FixedBackground: View {
     }
 }
 
-/// 布局参数经环境注入各页：来自在线配置 layout 段，
-/// 无 layout 时全是默认值（胶囊留白 50 = 热区 44 + 距底 6），视觉与修复版一致。
+/// 在线布局经环境注入各页，内容留白和可见胶囊的距底距离分别控制。
 private struct WatchLayoutKey: EnvironmentKey {
     static let defaultValue = LayoutConfig()
 }
@@ -59,8 +58,8 @@ struct PressableStyle: ButtonStyle {
 
 struct RootView: View {
     @EnvironmentObject var store: ConfigStore
+    @Environment(\.scenePhase) private var scenePhase
     @State private var selection = 0
-    @State private var crownValue = 0.0
     @State private var cookStepIndex = 0
     @FocusState private var crownFocused: Bool
 
@@ -69,7 +68,32 @@ struct RootView: View {
         pages.indices.contains(selection) ? pages[selection].type : ""
     }
 
-    private var content: some View {
+    /// 待办交给原生 List 滚动。做饭转一步，其余页翻一页。
+    private var crownCount: Int {
+        switch currentType {
+        case "todo": return 0
+        case "cooking": return pages[selection].steps?.count ?? 0
+        default: return pages.count
+        }
+    }
+
+    /// 刻度直接读取当前页或步骤。滑动、点按和深链都不会留下过期的表冠位置。
+    private var crownPosition: Binding<Int> {
+        let cooking = currentType == "cooking"
+        let position = cooking ? $cookStepIndex : $selection
+        let count = crownCount
+        return Binding(get: {
+            // 原生滚动页无刻度，线上删页或删步骤时也不传入越界值。
+            min(position.wrappedValue, max(0, count - 1))
+        }, set: { value in
+            // 切到另一种表冠模式后，忽略上一种模式尚未结束的回调。
+            guard cooking == (currentType == "cooking"),
+                  crownCount > 1, (0..<crownCount).contains(value) else { return }
+            position.wrappedValue = value
+        })
+    }
+
+    var body: some View {
         ZStack {
             FixedBackground()
             TabView(selection: $selection) {
@@ -81,41 +105,43 @@ struct RootView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
-        // 胶囊挂在根视图 overlay 上：位置固定、水平居中，
-        // 不随页面滑动/滚动，在所有页面位置一致。
-        // 不 ignoresSafeArea，距安全区底部留 4pt，不被表框圆角裁切。
-        .overlay(alignment: .bottom) {
+        // 只有胶囊延伸到屏幕底边。固定的表冠焦点跟随胶囊，不重建 TabView。
+        .overlay {
             PageIndicator(selection: $selection, count: pages.count)
-                .padding(.bottom, 4)
+                .focusable(crownCount > 1)
+                .focused($crownFocused)
+                .digitalCrownRotation(
+                    detent: crownPosition, from: 0, through: max(1, crownCount - 1),
+                    by: 1, sensitivity: .medium, isContinuous: false,
+                    isHapticFeedbackEnabled: currentType == "cooking"
+                )
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
         }
         .environment(\.watchLayout, store.config.resolvedLayout)
-    }
-
-    var body: some View {
-        // 表冠分工（修切页混乱）：普通页不挂表冠 handler，
-        // 表冠走系统原生页内滚动（ScrollView/List），切页靠左右滑动+胶囊；
-        // 只有做饭页挂 detent 表冠走步骤。之前根视图 handler 与
-        // 各页 ScrollView 同时响应，一转表冠又滚内容又切页。
-        Group {
+        .onChange(of: pages.count) { _, count in
+            selection = min(selection, max(0, count - 1))
+        }
+        .onChange(of: crownCount, initial: true) { _, count in
             if currentType == "cooking" {
-                content
-                    .focusable(true)
-                    .focused($crownFocused)
-                    .digitalCrownRotation($crownValue, from: -100, through: 100, by: 1,
-                                          sensitivity: .medium, isContinuous: false)
-                    .onChange(of: crownValue) { old, new in
-                        let delta = Int((new - old).rounded())
-                        guard delta != 0 else { return }
-                        cookStepIndex = max(0, cookStepIndex + delta)
-                    }
-            } else {
-                content
+                cookStepIndex = min(cookStepIndex, max(0, count - 1))
             }
+            crownFocused = count > 1
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { crownFocused = crownCount > 1 }
         }
         .onChange(of: selection) { _, _ in
             WKInterfaceDevice.current().play(.click)
-            if currentType == "cooking" { crownFocused = true }
+            crownFocused = crownCount > 1
         }
+        #if targetEnvironment(simulator)
+        .onChange(of: selection, initial: true) { _, index in
+            if pages.indices.contains(index) {
+                WatchPreview.record(pageID: pages[index].id)
+            }
+        }
+        #endif
         .onAppear {
             if let pending = UserDefaults.standard.string(forKey: "pendingPageId"),
                let index = pages.firstIndex(where: { $0.id == pending }) {
@@ -137,6 +163,7 @@ struct RootView: View {
 /// 底部三点毛玻璃胶囊：往右拖右点实心、往左拖左点实心，松手回中；
 /// 点击回负一屏；拖动逐页切换（每约 26pt 一页）。
 struct PageIndicator: View {
+    @Environment(\.watchLayout) private var layout
     @Binding var selection: Int
     let count: Int
     @State private var dragDirection = 0 // -1 左 / 0 中 / 1 右
@@ -163,11 +190,11 @@ struct PageIndicator: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1))
-        .scaleEffect(dragging ? 1.12 : 1)
-        // 点击热区放大到 120×44（视觉胶囊不变），整块可点可拖；
-        // 高优先级手势，不被 TabView 分页滑动吞掉。
-        .frame(width: 120, height: 44)
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
+        .scaleEffect(dragging ? 1.12 : 1, anchor: .bottom)
+        .padding(.bottom, CGFloat(layout.resolvedCapsuleBottomInset))
+        // 视觉位置在热区内独立调整，保留整块 120×44 的点按及快速拖动。
+        .frame(width: 120, height: 44, alignment: .bottom)
         .contentShape(Rectangle())
         .highPriorityGesture(
             DragGesture(minimumDistance: 0)

@@ -13,7 +13,14 @@ struct AppConfig: Codable {
     var layout: LayoutConfig? = nil
 
     /// 解析后的布局参数（缺失/越界都钳制到安全范围，解码失败不崩）。
-    var resolvedLayout: LayoutConfig { layout ?? LayoutConfig() }
+    var resolvedLayout: LayoutConfig {
+        var value = layout ?? LayoutConfig()
+        // 原版的 50pt 是给旧胶囊热区预留的。只兼容这一种缓存，不改用户数据。
+        if version <= 4, value.capsuleClearance == 50, value.capsuleBottomInset == nil {
+            value.capsuleClearance = nil
+        }
+        return value
+    }
 
     func page(id: String) -> PageConfig? { pages.first { $0.id == id } }
     func page(type: String) -> PageConfig? { pages.first { $0.type == type } }
@@ -116,17 +123,20 @@ struct LayoutConfig: Codable {
     var spacing: Double?
     /// 卡片圆角（pt）。nil 时各卡片用自身默认圆角；设了则统一覆盖，钳制 0–32
     var cardCornerRadius: Double?
-    /// 底部胶囊留白（pt），默认 50，钳制 0–80
+    /// 正文为胶囊保留的高度（pt），默认 26，钳制 0–80
     var capsuleClearance: Double?
+    /// 胶囊可见外缘到屏幕底边的距离，独立于正文留白和点击区域。
+    var capsuleBottomInset: Double?
 
     init(fontScale: Double? = nil, titleScale: Double? = nil,
          spacing: Double? = nil, cardCornerRadius: Double? = nil,
-         capsuleClearance: Double? = nil) {
+         capsuleClearance: Double? = nil, capsuleBottomInset: Double? = nil) {
         self.fontScale = fontScale
         self.titleScale = titleScale
         self.spacing = spacing
         self.cardCornerRadius = cardCornerRadius
         self.capsuleClearance = capsuleClearance
+        self.capsuleBottomInset = capsuleBottomInset
     }
 
     private func clamped(_ value: Double?, _ fallback: Double,
@@ -138,7 +148,8 @@ struct LayoutConfig: Codable {
     var resolvedFontScale: Double { clamped(fontScale, 1.0, 0.8...1.2) }
     var resolvedTitleScale: Double { clamped(titleScale, 1.0, 0.8...1.3) }
     var resolvedSpacing: Double { clamped(spacing, 7, 0...16) }
-    var resolvedCapsuleClearance: Double { clamped(capsuleClearance, 50, 0...80) }
+    var resolvedCapsuleClearance: Double { clamped(capsuleClearance, 26, 0...80) }
+    var resolvedCapsuleBottomInset: Double { clamped(capsuleBottomInset, 4, 0...24) }
 
     /// 卡片圆角：配置设了用配置值（钳制），没设用该卡片自身默认值。
     func cornerRadius(default fallback: Double) -> Double {

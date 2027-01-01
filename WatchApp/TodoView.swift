@@ -21,36 +21,42 @@ struct TodoView: View {
 
     var body: some View {
         ZStack {
-            VStack(spacing: max(0, layout.spacingValue - 3)) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.35) {
+                HStack(spacing: layout.spacingValue) {
                     ZStack {
                         Circle()
-                            .stroke(Color.white.opacity(0.15), lineWidth: 5)
+                            .stroke(Color.white.opacity(0.15), lineWidth: 3)
                         Circle()
                             .trim(from: 0, to: progress)
                             .stroke(Color(red: 0.35, green: 0.34, blue: 0.84),
-                                    style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                                    style: StrokeStyle(lineWidth: 3, lineCap: .round))
                             .rotationEffect(.degrees(-90))
                             .animation(.easeOut(duration: 0.3), value: progress)
                         Text("\(Int(progress * 100))%")
-                            .font(layout.font(11, .bold)).monospacedDigit()
+                            .font(layout.font(10, .bold)).monospacedDigit()
+                            .padding(.horizontal, 2)
+                            .lineLimit(1).minimumScaleFactor(0.7)
                     }
-                    .frame(width: 34, height: 34)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(page.title).font(layout.font(13, .bold))
-                        Text("已完成 \(doneCount)/\(visibleItems.count)")
-                            .font(layout.font(11)).foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                    .frame(width: 26, height: 26)
+                    Text(page.title)
+                        .font(layout.titleFont(14))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    Text("\(doneCount)/\(visibleItems.count)")
+                        .font(layout.font(12, .bold)).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityLabel("已完成 \(doneCount) 项，共 \(visibleItems.count) 项")
                 }
                 .padding(.horizontal, 6)
+                .padding(.top, 2)
 
                 List {
                     ForEach(visibleItems) { item in
                         todoRow(item)
                             .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets(top: 2, leading: 4,
-                                                      bottom: 2, trailing: 4))
+                            .listRowInsets(EdgeInsets(top: 1, leading: 4,
+                                                      bottom: 1, trailing: 4))
                             .swipeActions(edge: .leading) {
                                 Button {
                                     setDone(item, !(doneMap[item.id] ?? false))
@@ -71,12 +77,14 @@ struct TodoView: View {
                     }
                 }
                 .listStyle(.plain)
+                .environment(\.defaultMinListRowHeight, 40)
                 // 底部留白走 safeAreaInset：列表占满高度，
                 // 最后一行滚到底时才避开胶囊，不压缩可视区。
                 .safeAreaInset(edge: .bottom) {
                     Color.clear.frame(height: layout.capsuleClearanceValue)
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if confettiKey > 0 {
                 ConfettiView()
                     .id(confettiKey)
@@ -98,36 +106,43 @@ struct TodoView: View {
         return Button {
             setDone(item, !isDone)
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: layout.spacingValue) {
                 Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
                     .font(layout.titleFont())
                     .foregroundStyle(isDone
                         ? Color(red: 0.35, green: 0.9, blue: 0.55)
                         : Color.white.opacity(0.7))
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 1) {
+                    // 标签与详情共用第二行，标题可用整行宽度。
                     Text(item.title)
                         .font(layout.font(13, .bold))
                         .strikethrough(isDone)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let detail = item.detail {
-                        Text(detail).font(layout.font(11)).foregroundStyle(.secondary)
-                            .lineLimit(1).minimumScaleFactor(0.75)
+                        .lineLimit(2).minimumScaleFactor(0.85)
+                    if item.detail != nil || item.tag != nil {
+                        HStack(spacing: layout.spacingValue * 0.5) {
+                            if let detail = item.detail {
+                                Text(detail)
+                                    .font(layout.font(11))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            Spacer(minLength: 0)
+                            if let tag = item.tag {
+                                Text(tag)
+                                    .font(layout.font(10, .medium))
+                                    .lineLimit(1)
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.white.opacity(0.12), in: Capsule())
+                                    .layoutPriority(1)
+                            }
+                        }
                     }
                 }
-                .layoutPriority(1)
-                Spacer(minLength: 4)
-                if let tag = item.tag {
-                    Text(tag)
-                        .font(layout.font(11))
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Color.white.opacity(0.1), in: Capsule())
-                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, 6)
-            .padding(.horizontal, 10)
+            .padding(.vertical, layout.spacingValue * 0.5)
+            .padding(.horizontal, 7)
+            .frame(minHeight: 40)
             .background(Color(red: 0.11, green: 0.11, blue: 0.19),
                         in: RoundedRectangle(cornerRadius: layout.radius(18)))
             .opacity(isDone ? 0.55 : 1)

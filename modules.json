@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "changelog": "布局参数在线可调：字号/间距/圆角/胶囊留白改配置即可生效",
+  "version": 5,
+  "changelog": "中文日期、分档表冠、紧凑布局，胶囊距底与正文留白可分别调整",
   "title": "我的助理",
   "pages": [
     {
@@ -240,6 +240,7 @@
     "fontScale": 1.0,
     "titleScale": 1.0,
     "spacing": 7,
-    "capsuleClearance": 50
+    "capsuleClearance": 26,
+    "capsuleBottomInset": 4
   }
 }

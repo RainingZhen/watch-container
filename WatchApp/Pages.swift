@@ -46,6 +46,35 @@ struct PageView: View {
     }
 }
 
+/// 让常规内容直接排在一屏内，不让滚动容器与翻页表冠抢焦点。
+/// 仅在较小屏幕、放大字号或在线内容过长时保留触摸滚动。
+private struct FittedPage<Content: View>: View {
+    @Environment(\.watchLayout) private var layout
+    let inset: CGFloat
+    let alignment: Alignment
+    let content: Content
+
+    init(inset: CGFloat = 6, alignment: Alignment = .topLeading,
+         @ViewBuilder content: () -> Content) {
+        self.inset = inset
+        self.alignment = alignment
+        self.content = content()
+    }
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content.fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .focusable(false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        .padding(.horizontal, inset)
+        .padding(.bottom, layout.capsuleClearanceValue)
+    }
+}
+
 // MARK: - 负一屏
 
 struct GlanceView: View {
@@ -59,22 +88,46 @@ struct GlanceView: View {
     private var todoPage: PageConfig? { store.config.page(type: "todo") }
     private var skincarePage: PageConfig? { store.config.page(type: "skincare") }
 
+    private func chineseDate(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .autoupdatingCurrent
+        let month = calendar.component(.month, from: date)
+        let day = calendar.component(.day, from: date)
+        let weekday = calendar.component(.weekday, from: date)
+        let names = ["日", "一", "二", "三", "四", "五", "六"]
+        return "\(month)月\(day)日 周\(names[weekday - 1])"
+    }
+
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
-                // 只留日期一行（时间系统右上角已有，不重复）；
-                // 腾出的空间让抢票卡+三行列表+按钮一屏放下。
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    Text(context.date, format: .dateTime.month().day().weekday())
-                        .font(layout.titleFont())
-                        .lineLimit(1).minimumScaleFactor(0.8)
+        FittedPage {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.6) {
+                HStack(spacing: layout.spacingValue) {
+                    TimelineView(.periodic(from: .now, by: 60)) { context in
+                        Text(verbatim: chineseDate(context.date))
+                            .font(layout.titleFont(16))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                    }
+                    Spacer(minLength: 0)
+                    if let pending = store.pendingConfig {
+                        Button {
+                            store.applyPendingUpdate()
+                            WKInterfaceDevice.current().play(.success)
+                        } label: {
+                            Text("更新 v\(pending.version)")
+                                .font(layout.font(12, .bold))
+                                .lineLimit(1).minimumScaleFactor(0.8)
+                                .padding(.vertical, 4).padding(.horizontal, 6)
+                                .background(Color.green.opacity(0.3), in: Capsule())
+                        }
+                        .buttonStyle(PressableStyle())
+                    }
                 }
                 // 抢票倒计时主卡（16 天是抢票，不是回家）
                 Button { jump(toType: "countdown") } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Label(countdownPage?.title ?? "抢票倒计时", systemImage: "tram.fill")
-                                .font(layout.titleFont())
+                                .font(layout.titleFont(15))
                                 .lineLimit(1).minimumScaleFactor(0.8)
                             Text(countdownPage?.subtitle ?? "")
                                 .font(layout.font(11)).opacity(0.85)
@@ -87,7 +140,8 @@ struct GlanceView: View {
                             .lineLimit(1).minimumScaleFactor(0.8)
                             .fixedSize(horizontal: true, vertical: false)
                     }
-                    .padding(9)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, layout.spacingValue * 0.6)
                     .background(
                         LinearGradient(colors: [Color(red: 0.23, green: 0.23, blue: 0.56),
                                                 Color(red: 0.35, green: 0.34, blue: 0.84)],
@@ -96,40 +150,27 @@ struct GlanceView: View {
                 }
                 .buttonStyle(PressableStyle())
 
-                glanceRow(icon: "checklist", title: "Muse 待办",
-                          value: todoPage.map { "\(LocalState.remainingCount(page: $0)) 件" } ?? "") {
-                    jump(toType: "todo")
-                }
-                glanceRow(icon: "sparkles", title: "护肤打卡",
-                          value: skincarePage.map {
-                              "\(LocalState.checkedCount(page: $0))/\(($0.items ?? []).count)"
-                          } ?? "") {
-                    jump(toType: "skincare")
-                }
-                glanceRow(icon: "bolt.fill", title: "Codex 重置", value: "盯守中") {
-                    jump(toType: "codex")
-                }
-
-                if let pending = store.pendingConfig {
-                    Button {
-                        store.applyPendingUpdate()
-                        WKInterfaceDevice.current().play(.success)
-                    } label: {
-                        Label("更新到 v\(pending.version)", systemImage: "arrow.down.circle.fill")
-                            .font(layout.font(13, .bold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .background(Color.green.opacity(0.25), in: RoundedRectangle(cornerRadius: layout.radius(14)))
+                VStack(spacing: 0) {
+                    glanceRow(icon: "checklist", title: "Muse 待办",
+                              value: todoPage.map { "\(LocalState.remainingCount(page: $0)) 件" } ?? "") {
+                        jump(toType: "todo")
                     }
-                    .buttonStyle(PressableStyle())
+                    glanceRow(icon: "sparkles", title: "护肤打卡",
+                              value: skincarePage.map {
+                                  "\(LocalState.checkedCount(page: $0))/\(($0.items ?? []).count)"
+                              } ?? "") {
+                        jump(toType: "skincare")
+                    }
+                    glanceRow(icon: "bolt.fill", title: "Codex 重置", value: "盯守中") {
+                        jump(toType: "codex")
+                    }
                 }
-
-                HStack(spacing: 8) {
-                    smallButton(icon: "arrow.up.arrow.down", title: "页面顺序") {
+                HStack(spacing: layout.spacingValue) {
+                    smallButton(icon: "arrow.up.arrow.down", title: "顺序") {
                         showOrder = true
                     }
                     smallButton(icon: "arrow.triangle.2.circlepath",
-                                title: store.isChecking ? "检查中…" : "检查更新") {
+                                title: store.isChecking ? "检查中" : "更新") {
                         Task { await store.checkForUpdate(manual: true) }
                     }
                     smallButton(icon: "gearshape", title: "设置") {
@@ -139,10 +180,9 @@ struct GlanceView: View {
                 if !store.statusText.isEmpty {
                     Text(store.statusText)
                         .font(layout.font(11)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.8)
                 }
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 6)
         }
         .sheet(isPresented: $showOrder) { PageOrderView() }
         .sheet(isPresented: $showSettings) { SettingsView() }
@@ -165,7 +205,8 @@ struct GlanceView: View {
                 Text(value).font(layout.font(13, .bold)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
             }
-            .padding(.vertical, 6)
+            .padding(.vertical, layout.spacingValue * 0.5)
+            .frame(minHeight: 24)
             .padding(.horizontal, 6)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
@@ -181,7 +222,7 @@ struct GlanceView: View {
                 .font(layout.font(11))
                 .lineLimit(1).minimumScaleFactor(0.7)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 7)
+                .frame(minHeight: 28)
                 .background(Color.white.opacity(0.07), in: RoundedRectangle(cornerRadius: layout.radius(14)))
                 .overlay(RoundedRectangle(cornerRadius: layout.radius(14))
                     .stroke(Color.white.opacity(0.12), lineWidth: 1))
@@ -217,15 +258,14 @@ struct CountdownView: View {
     @State private var reminded = LocalState.flag("railReminderSet")
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ArtBackground(imageName: page.image)
-            VStack(alignment: .leading, spacing: max(0, layout.spacingValue - 1)) {
+        FittedPage(inset: 10, alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName)
                     .font(layout.titleFont())
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .shadow(color: .black.opacity(0.5), radius: 3)
                 Text("\(page.daysRemaining ?? 0) 天")
-                    .font(layout.font(44, .heavy)).monospacedDigit()
+                    .font(layout.font(40, .heavy)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .shadow(color: .black.opacity(0.45), radius: 4)
                 Text(page.subtitle ?? "").font(layout.font(13))
@@ -255,17 +295,16 @@ struct CountdownView: View {
                         Label("提醒我", systemImage: "bell.fill")
                             .font(layout.titleFont())
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, layout.spacingValue)
                             .background(Color.white.opacity(0.94), in: Capsule())
                             .foregroundStyle(.black)
                     }
                     .buttonStyle(PressableStyle())
                     .transition(.opacity)
                 }
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 10)
         }
+        .background { ArtBackground(imageName: page.image) }
     }
 }
 
@@ -274,62 +313,71 @@ struct SkincareView: View {
     let page: PageConfig
     @State private var checked: [String: Bool] = [:]
 
-    private var doneCount: Int { checked.values.filter { $0 }.count }
-    private var total: Int { (page.items ?? []).count }
+    private var items: [ChecklistItem] { page.items ?? [] }
+    private var doneCount: Int { items.filter { checked[$0.id] == true }.count }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            ArtBackground(imageName: page.image, dim: 0.48)
-            VStack(alignment: .leading, spacing: max(0, layout.spacingValue - 1)) {
-                Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
-                    .shadow(color: .black.opacity(0.6), radius: 3)
-                Text("\(doneCount)/\(total)")
-                    .font(layout.font(30, .heavy)).monospacedDigit()
-                    .shadow(color: .black.opacity(0.6), radius: 3)
-                ForEach(page.items ?? []) { item in
-                    let isDone = checked[item.id] ?? false
-                    Button {
-                        let newValue = !isDone
-                        checked[item.id] = newValue
-                        LocalState.setChecked(newValue, pageId: page.id, itemId: item.id)
-                        WKInterfaceDevice.current().play(newValue ? .success : .click)
-                    } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                                .font(layout.titleFont(20, .regular))
-                                .foregroundStyle(isDone
-                                    ? Color(red: 0.35, green: 0.9, blue: 0.55)
-                                    : Color.white.opacity(0.95))
-                                .shadow(color: .black.opacity(0.7), radius: 2)
-                            Text(item.title)
-                                .font(layout.font(13, .bold))
-                                .lineLimit(1).minimumScaleFactor(0.8)
-                            Spacer()
-                        }
-                        .padding(.vertical, 8)
-                        .padding(.horizontal, 11)
-                        .background(Color.black.opacity(0.66),
-                                    in: RoundedRectangle(cornerRadius: layout.radius(15)))
-                        .overlay(RoundedRectangle(cornerRadius: layout.radius(15))
-                            .stroke(Color.white.opacity(0.22), lineWidth: 1))
-                        .opacity(isDone ? 0.75 : 1)
-                    }
-                    .buttonStyle(PressableStyle())
+        FittedPage(inset: 8) {
+            VStack(alignment: .leading, spacing: layout.spacingValue) {
+                HStack(spacing: layout.spacingValue) {
+                    Label(page.title, systemImage: page.symbolName)
+                        .font(layout.titleFont())
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    Text("\(doneCount)/\(items.count)")
+                        .font(layout.titleFont(17, .bold)).monospacedDigit()
+                        .fixedSize()
                 }
-                Text(doneCount == total && total > 0
-                     ? "今日护肤全完成" : "还剩 \(total - doneCount) 项 · 点一项完成一项")
+                .shadow(color: .black.opacity(0.6), radius: 3)
+
+                // 45 mm 的四个日常项目排成两行，卡片整块可点击。
+                let column = GridItem(.flexible(), spacing: layout.spacingValue)
+                LazyVGrid(columns: [column, column], spacing: layout.spacingValue) {
+                    ForEach(items) { item in
+                        checkButton(item)
+                    }
+                }
+                Text(doneCount == items.count && !items.isEmpty
+                     ? "今日护肤全完成" : "还剩 \(items.count - doneCount) 项 · 点一项完成一项")
                     .font(layout.font(11)).opacity(0.95)
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .shadow(color: .black.opacity(0.7), radius: 3)
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 8)
         }
+        .background { ArtBackground(imageName: page.image, dim: 0.48) }
         .onAppear {
-            for item in page.items ?? [] {
+            for item in items {
                 checked[item.id] = LocalState.isChecked(pageId: page.id, itemId: item.id)
             }
         }
+    }
+
+    private func checkButton(_ item: ChecklistItem) -> some View {
+        let isDone = checked[item.id] ?? false
+        return Button {
+            let newValue = !isDone
+            checked[item.id] = newValue
+            LocalState.setChecked(newValue, pageId: page.id, itemId: item.id)
+            WKInterfaceDevice.current().play(newValue ? .success : .click)
+        } label: {
+            VStack(spacing: layout.spacingValue * 0.4) {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                    .font(layout.titleFont(18, .regular))
+                    .foregroundStyle(isDone ? Color.mint : Color.white)
+                Text(item.title)
+                    .font(layout.font(13, .semibold))
+                    .lineLimit(2).minimumScaleFactor(0.8)
+            }
+            .padding(.horizontal, 3)
+            .padding(.vertical, layout.spacingValue * 0.6)
+            .frame(maxWidth: .infinity, minHeight: 46)
+            .background(Color.black.opacity(0.62),
+                        in: RoundedRectangle(cornerRadius: layout.radius(15)))
+            .overlay(RoundedRectangle(cornerRadius: layout.radius(15))
+                .stroke(Color.white.opacity(0.22), lineWidth: 1))
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityValue(isDone ? "已完成" : "未完成")
     }
 }
 
@@ -340,24 +388,24 @@ struct InfoRowsView: View {
     let page: PageConfig
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
+        FittedPage {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(13)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(page.rows ?? []) { row in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: layout.spacingValue) {
                         Text(row.label).font(layout.font(13))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: true, vertical: false)
-                        Spacer(minLength: 4)
+                        Spacer(minLength: 0)
                         Text(row.value).font(layout.font(13, .bold))
                             .lineLimit(1).minimumScaleFactor(0.65)
                             .multilineTextAlignment(.trailing)
                     }
-                    .padding(.vertical, 8)
+                    .padding(.vertical, layout.spacingValue * 0.5)
                     .padding(.horizontal, 6)
                     .overlay(alignment: .bottom) {
                         Rectangle().fill(Color.white.opacity(0.12)).frame(height: 1)
@@ -367,9 +415,7 @@ struct InfoRowsView: View {
                     Text(body).font(layout.font(11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 6)
         }
     }
 }
@@ -380,18 +426,18 @@ struct ActionsView: View {
     @Environment(\.watchLayout) private var layout
     @EnvironmentObject var store: ConfigStore
     let page: PageConfig
-    @State private var status = "结果 Bark 推回手表"
+    @State private var status: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
+        FittedPage {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(13)).foregroundStyle(.secondary)
                         .lineLimit(1).minimumScaleFactor(0.8)
                 }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())],
-                          spacing: 8) {
+                let column = GridItem(.flexible(), spacing: layout.spacingValue)
+                LazyVGrid(columns: [column, column], spacing: layout.spacingValue) {
                     ForEach(page.actions ?? []) { action in
                         Button {
                             status = "已发送：\(action.title)，处理中…"
@@ -404,14 +450,15 @@ struct ActionsView: View {
                                     : "\(action.title)：已排队（等 token/网络）"
                             }
                         } label: {
-                            VStack(spacing: 6) {
+                            VStack(spacing: layout.spacingValue * 0.35) {
                                 Image(systemName: action.symbolName)
                                     .font(layout.titleFont())
                                 Text(action.title).font(layout.font(13, .bold))
                                     .lineLimit(1).minimumScaleFactor(0.75)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .padding(.vertical, layout.spacingValue * 0.55)
+                            .frame(minHeight: 44)
                             .background(Color.white.opacity(0.08),
                                         in: RoundedRectangle(cornerRadius: layout.radius(22)))
                             .overlay(RoundedRectangle(cornerRadius: layout.radius(22))
@@ -420,11 +467,10 @@ struct ActionsView: View {
                         .buttonStyle(PressableStyle())
                     }
                 }
-                Text(status).font(layout.font(11)).foregroundStyle(.secondary)
+                Text(status ?? page.body ?? "结果 Bark 推回手表")
+                    .font(layout.font(11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 6)
         }
     }
 }
@@ -438,14 +484,14 @@ struct ParcelView: View {
     @State private var done = LocalState.flag("parcelDone")
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
+        FittedPage {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
                 Text(page.location ?? page.subtitle ?? "")
                     .font(layout.font(13)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(page.code ?? "暂无取件码")
-                    .font(layout.font(38, .heavy)).monospacedDigit()
+                    .font(layout.font(34, .heavy)).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.55)
                 if let detail = page.detail {
                     Text(detail).font(layout.font(13))
@@ -455,7 +501,7 @@ struct ParcelView: View {
                     Label("已取件 · 已同步", systemImage: "checkmark")
                         .font(layout.font(12))
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
+                        .padding(.vertical, layout.spacingValue)
                         .background(Color.white.opacity(0.08), in: Capsule())
                         .transition(.opacity)
                 } else {
@@ -470,7 +516,7 @@ struct ParcelView: View {
                         Text("取完了")
                             .font(layout.titleFont())
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, layout.spacingValue)
                             .background(Color.white.opacity(0.94), in: Capsule())
                             .foregroundStyle(.black)
                     }
@@ -481,9 +527,7 @@ struct ParcelView: View {
                     Text(body).font(layout.font(11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 6)
         }
     }
 }
@@ -498,8 +542,8 @@ struct VoiceView: View {
     @State private var status = "点输入框说话，发送后我后台处理"
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
+        FittedPage {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.65) {
                 Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(13)).foregroundStyle(.secondary)
@@ -523,16 +567,14 @@ struct VoiceView: View {
                         .font(layout.titleFont())
                         .lineLimit(1).minimumScaleFactor(0.8)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, layout.spacingValue)
                         .background(Color(red: 0.35, green: 0.34, blue: 0.84),
                                     in: Capsule())
                 }
                 .buttonStyle(PressableStyle())
                 Text(status).font(layout.font(11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                Color.clear.frame(height: layout.capsuleClearanceValue)
             }
-            .padding(.horizontal, 6)
         }
     }
 }
@@ -550,17 +592,24 @@ struct CookingView: View {
     }
 
     var body: some View {
-        // 不用 ScrollView：表冠由 RootView detent 接管走步骤，
-        // 内层滚动会与表冠打架；内容一屏放下。
-        VStack(alignment: .leading, spacing: layout.spacingValue) {
-                Label(page.title, systemImage: page.symbolName).font(layout.titleFont())
+        FittedPage {
+            VStack(alignment: .leading, spacing: layout.spacingValue * 0.55) {
+                HStack(spacing: layout.spacingValue) {
+                    Label(page.title, systemImage: page.symbolName)
+                        .font(layout.titleFont(16))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Spacer(minLength: 0)
+                    if !steps.isEmpty {
+                        Text("\(index + 1)/\(steps.count)")
+                            .font(layout.font(13, .bold)).monospacedDigit()
+                            .fixedSize()
+                    }
+                }
                 if let subtitle = page.subtitle {
                     Text(subtitle).font(layout.font(11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if steps.indices.contains(index) {
-                    Text("第 \(index + 1) / \(steps.count) 步")
-                        .font(layout.font(13)).foregroundStyle(.secondary)
                     ProgressView(value: Double(index + 1),
                                  total: Double(max(steps.count, 1)))
                         .tint(Color(red: 0.35, green: 0.34, blue: 0.84))
@@ -571,7 +620,7 @@ struct CookingView: View {
                         Text(note).font(layout.font(13)).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    HStack(spacing: 10) {
+                    HStack(spacing: layout.spacingValue) {
                         Button {
                             stepIndex = max(0, index - 1)
                             WKInterfaceDevice.current().play(.click)
@@ -580,7 +629,7 @@ struct CookingView: View {
                                 .font(layout.font(13, .bold))
                                 .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
+                                .padding(.vertical, layout.spacingValue)
                                 .background(Color.white.opacity(0.08), in: Capsule())
                         }
                         .buttonStyle(PressableStyle())
@@ -593,7 +642,7 @@ struct CookingView: View {
                                 .font(layout.font(13, .bold))
                                 .lineLimit(1).minimumScaleFactor(0.8)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 9)
+                                .padding(.vertical, layout.spacingValue)
                                 .background(Color(red: 0.35, green: 0.34, blue: 0.84),
                                             in: Capsule())
                         }
@@ -604,9 +653,7 @@ struct CookingView: View {
                 if let body = page.body {
                     Text(body).font(layout.font(11)).foregroundStyle(.secondary)
                 }
-                Spacer(minLength: 0)
-                Color.clear.frame(height: layout.capsuleClearanceValue)
+            }
         }
-        .padding(.horizontal, 6)
     }
 }

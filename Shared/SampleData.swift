@@ -3,8 +3,8 @@ import Foundation
 /// 内置样品配置：拉不到在线配置、也没有缓存时用它。与仓库 modules.json 保持一致。
 enum SampleData {
     static let config = AppConfig(
-        version: 4,
-        changelog: "布局参数在线可调：字号/间距/圆角/胶囊留白改配置即可生效",
+        version: 5,
+        changelog: "中文日期、分档表冠、紧凑布局，胶囊距底与正文留白可分别调整",
         title: "我的助理",
         pages: [
             PageConfig(id: "glance", type: "glance", title: "负一屏", icon: "clock.fill"),
@@ -101,6 +101,6 @@ enum SampleData {
         ),
         channel: ChannelConfig(repo: "RainingZhen/watch-container", issueLabel: "watch-action"),
         layout: LayoutConfig(fontScale: 1.0, titleScale: 1.0, spacing: 7,
-                             capsuleClearance: 50)
+                             capsuleClearance: 26, capsuleBottomInset: 4)
     )
 }

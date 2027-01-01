@@ -1,48 +1,60 @@
-name: Build unsigned IPA
+name: Watch preview and unsigned IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'preview/**']
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
+  preview:
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure XcodeGen is available
+        run: command -v xcodegen || brew install xcodegen
+      - name: Boot a 45 mm watch, install and capture all ten pages
+        run: bash .github/scripts/watch-preview.sh
+      - name: Upload watch screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchContainer-45mm-preview
+          path: preview/
+          if-no-files-found: error
+
   build:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
       - name: Generate Xcode project
-        run: xcodegen generate
-
-      - name: Build unsigned (iOS app with embedded watch app + widget)
         run: |
-          xcodebuild \
-            -project WatchContainer.xcodeproj \
-            -scheme WatchContainer \
-            -configuration Release \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath build \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
-
-      - name: Package IPA
+          command -v xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Build unsigned iPhone app with watch app and widget
         run: |
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-          echo "App: $APP_PATH"
-          ls -la "$APP_PATH"
-          echo "--- embedded watch app check ---"
-          ls -la "$APP_PATH/Watch" || echo "WARNING: no Watch folder embedded"
+          xcodebuild -project WatchContainer.xcodeproj -scheme WatchContainer \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Verify and package the complete IPA
+        run: |
+          app=build/Build/Products/Release-iphoneos/WatchContainer.app
+          watch="$app/Watch/WatchContainerWatch.app"
+          widget="$watch/PlugIns/WatchWidget.appex"
+          for bundle in "$app" "$watch" "$widget"; do
+            test "$(plutil -extract CFBundleDisplayName raw "$bundle/Info.plist")" = Assistant
+            test -s "$bundle/$(plutil -extract CFBundleExecutable raw "$bundle/Info.plist")"
+          done
           mkdir -p Payload
-          cp -R "$APP_PATH" Payload/
-          zip -r WatchContainer-unsigned.ipa Payload
-
+          cp -R "$app" Payload/
+          zip -qry WatchContainer-unsigned.ipa Payload
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: WatchContainer-unsigned-ipa
           path: WatchContainer-unsigned.ipa
+          if-no-files-found: error
