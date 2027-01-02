@@ -2,7 +2,7 @@ import Foundation
 
 /// 手机先询问手表是否可接收。凭据只随第二步的即时消息发送一次。
 enum WatchSetup {
-    enum Action: String { case prepare, authorize, status }
+    enum Action: String { case connection, prepare, authorize, status }
     enum Result: String {
         case ready, checking, connected, pendingWrites, alreadyConnected, busy, inactive
         case invalid, denied, offline, failed, unknown
@@ -68,6 +68,11 @@ final class WatchSetupInbox {
     func receive(_ request: WatchSetup.Request, active: Bool, connected: Bool, busy: Bool,
                  uptime: TimeInterval = ProcessInfo.processInfo.systemUptime,
                  connect: @escaping @MainActor (String) async -> WatchSetup.Result) -> WatchSetup.Result {
+        // 冷启动手机时仅查询手表当前状态，不准备授权、不传令牌。
+        if request.action == .connection {
+            guard active else { return .inactive }
+            return connected ? .alreadyConnected : .ready
+        }
         if let last, last.id == request.id { return last.result }
         if request.action == .status { return .unknown }
         guard active else { return .inactive }

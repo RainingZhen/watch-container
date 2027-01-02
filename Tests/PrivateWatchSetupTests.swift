@@ -17,7 +17,7 @@ enum PrivateWatchSetupTests {
         precondition(prepare.message["token"] == nil && status.message["token"] == nil)
         precondition(Request(authorize.message)?.token == input)
         precondition(Request(id: first, action: .authorize) == nil)
-        for action in [WatchSetup.Action.prepare, .status] {
+        for action in [WatchSetup.Action.prepare, .status, .connection] {
             precondition(Request(id: first, action: action, token: input) == nil)
         }
         for invalid in ["", String(repeating: "a", count: 19), input + "中",
@@ -62,6 +62,10 @@ enum PrivateWatchSetupTests {
             preconditionFailure("Setup callback did not finish")
         }
 
+        let lookup = Request(id: first, action: .connection)!
+        precondition(send(lookup, active: false) == .inactive)
+        precondition(send(lookup, connected: true, busy: true) == .alreadyConnected)
+        precondition(send(lookup) == .ready)
         precondition(send(status) == .unknown)
         precondition(send(authorize) == .invalid)
         precondition(send(prepare, active: false) == .inactive)

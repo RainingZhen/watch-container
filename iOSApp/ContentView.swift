@@ -48,6 +48,10 @@ struct ContentView: View {
                 Text(setup.progress).font(.subheadline)
                     .foregroundStyle(setup.linked ? Color.green : Color.primary)
             }
+            if setup.linked {
+                Button("刷新手表连接状态") { setup.queryConnection() }
+                    .disabled(!setup.reachable)
+            }
         } header: {
             Text("个人同步")
         } footer: {

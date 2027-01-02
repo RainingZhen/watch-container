@@ -14,6 +14,7 @@ final class PhoneSetup: NSObject, ObservableObject, WCSessionDelegate {
 
     private var active = false
     private var attempt: UUID?
+    private var lookup: UUID?
     private var hasSent = false
     private var deadline: Task<Void, Never>?
     private var poll: Task<Void, Never>?
@@ -24,6 +25,7 @@ final class PhoneSetup: NSObject, ObservableObject, WCSessionDelegate {
         self.active = active
         if background { input = "" }
         guard active else {
+            lookup = nil
             if running { finish(hasSent ? .unknown : .inactive) }
             return
         }
@@ -31,12 +33,13 @@ final class PhoneSetup: NSObject, ObservableObject, WCSessionDelegate {
         let session = WCSession.default
         session.delegate = self
         if session.activationState == .notActivated { session.activate() }
-        refresh()
+        refresh(checkConnection: true)
     }
 
-    private func refresh() {
+    private func refresh(checkConnection: Bool = false) {
         guard active, WCSession.isSupported() else { return }
         let session = WCSession.default
+        if checkConnection { lookup = nil }
         reachable = false
         guard session.activationState == .activated else { availability = "正在连接 Apple Watch…"; return }
         if !session.isPaired { availability = "请先配对 Apple Watch" }
@@ -45,11 +48,35 @@ final class PhoneSetup: NSObject, ObservableObject, WCSessionDelegate {
         else {
             reachable = true
             availability = "手表在线，可以发送"
+            if checkConnection && !running { queryConnection() }
         }
+    }
+
+    func queryConnection() {
+        guard active, reachable, !running,
+              let request = WatchSetup.Request(id: UUID(), action: .connection) else { return }
+        let id = request.id
+        lookup = id
+        WCSession.default.sendMessage(request.message, replyHandler: { [weak self] message in
+            let answer = WatchSetup.Request.readReply(message, id: id)
+            Task { @MainActor in
+                guard let self, self.active, self.lookup == id, !self.running else { return }
+                self.lookup = nil
+                if answer == .alreadyConnected {
+                    self.linked = true
+                    self.input = ""
+                    self.progress = "手表已连接私人仓库，无需再次粘贴。"
+                } else if answer == .ready && self.linked {
+                    self.linked = false
+                    self.progress = ""
+                }
+            }
+        }, errorHandler: { _ in })
     }
 
     func start() {
         guard active, canSend else { return }
+        lookup = nil
         let id = UUID()
         attempt = id
         running = true
@@ -141,7 +168,7 @@ final class PhoneSetup: NSObject, ObservableObject, WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState,
                              error: Error?) {
         Task { @MainActor in
-            if activationState == .activated { self.refresh() }
+            if activationState == .activated { self.refresh(checkConnection: true) }
             else {
                 self.reachable = false
                 self.availability = "手表连接未就绪，请重新打开 Assistant"
@@ -149,14 +176,15 @@ final class PhoneSetup: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
-        Task { @MainActor in self.refresh() }
+        Task { @MainActor in self.refresh(checkConnection: true) }
     }
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
-        Task { @MainActor in self.refresh() }
+        Task { @MainActor in self.refresh(checkConnection: true) }
     }
     nonisolated func sessionDidBecomeInactive(_ session: WCSession) {
         Task { @MainActor in
             self.input = ""
+            self.lookup = nil
             self.linked = false
             self.reachable = false
             self.availability = "正在切换手表…"
