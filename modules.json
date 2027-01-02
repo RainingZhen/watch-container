@@ -100,23 +100,8 @@
       "type": "weather",
       "title": "长沙",
       "icon": "cloud.fill",
-      "subtitle": "阴 · 最高 8°C 最低 1°C",
-      "body": "仅供参考",
       "location": "长沙",
-      "rows": [
-        {
-          "label": "气温",
-          "value": "3°C"
-        },
-        {
-          "label": "穿衣",
-          "value": "厚外套+毛衣"
-        },
-        {
-          "label": "空气",
-          "value": "轻度污染，戴口罩"
-        }
-      ]
+      "rows": []
     },
     {
       "id": "voice",

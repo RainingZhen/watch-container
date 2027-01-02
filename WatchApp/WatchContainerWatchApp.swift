@@ -41,6 +41,21 @@ enum WatchPreview {
             let counts = ["parcel-single": 1, "parcel-double": 2, "parcel-many": 8, "parcel-empty": 0]
             config.pages[i].parcels = Array(items.prefix(counts[scene ?? ""] ?? 5))
         }
+        if pageID == "weather", scene != "weather-empty",
+           let i = config.pages.firstIndex(where: { $0.id == pageID }) {
+            let rainy = scene == "weather-rain"
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+            let date = Date.now.addingTimeInterval(scene == "weather-stale" ? -10800 : 0)
+            config.pages[i].subtitle = rainy ? "雨夹雪 · -3°C · -10~1°C" : "多云 · 6°C · 2~9°C"
+            config.pages[i].rows = [
+                InfoRow(label: "降雨", value: rainy ? "雨夹雪，预计午后转阴" : "4日夜间可能有小雨"),
+                InfoRow(label: "AI 建议", value: rainy ? "外套选防风防水的，带把伞，走路留心台阶上的积雪。" : "毛衣搭厚外套，早晚出门加条围巾。"),
+                InfoRow(label: "更新", value: formatter.string(from: date))
+            ]
+        }
         store.config = config
         UserDefaults.standard.set(pageID, forKey: "pendingPageId")
         return store

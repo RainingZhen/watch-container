@@ -39,6 +39,23 @@ enum PrivateDocumentTests {
         precondition(result.page(type: "cooking")?.body == nil)
         precondition(result.page(id: "rail-ticket")?.targetDate == "2030-02-01T11:00:00+08:00")
         precondition(result.page(type: "weather")?.title == "天气")
+        precondition(WeatherSnapshot(page: base.page(type: "weather")!) == nil)
+        precondition(WeatherSnapshot(page: result.page(type: "weather")!) == nil)
+        let forecast = data(#"{"title":"长沙","subtitle":"雨夹雪 · -3°C · -10~1°C","rows":[{"label":"降雨","value":"午后转阴"},{"label":"AI 建议","value":"带伞"},{"label":"更新","value":"2027-01-02 10:30"}]}"#)
+        let fresh = try PrivateDocuments.applying(["weather.json":forecast], to: base)
+        var weather = fresh.page(type: "weather")!
+        let snapshot = WeatherSnapshot(page: weather)!
+        let now = ISO8601DateFormatter().date(from: "2027-01-02T02:30:00Z")!
+        precondition(snapshot.temperature == "-3°C" && snapshot.range == "-10° ~ 1°" && snapshot.updatedAt == now)
+        precondition(!snapshot.isStale(at: now.addingTimeInterval(7199)))
+        precondition(snapshot.isStale(at: now.addingTimeInterval(7200)))
+        precondition(snapshot.isStale(at: now.addingTimeInterval(-301)))
+        weather.rows?[2].value = "2027-01-02 23:30"
+        let late = WeatherSnapshot(page: weather)!
+        precondition(late.isStale(at: late.updatedAt.addingTimeInterval(1800)))
+        weather.rows?[2].value = "2027-02-30 12:00"
+        precondition(WeatherSnapshot(page: weather) == nil)
+        print("Weather snapshot tests passed")
         precondition(result.page(type: "codex")?.rows?.first?.value == "通过")
         precondition(result.resolvedLayout.fontScale == 0.95 && result.resolvedLayout.capsuleBottomInset == 6)
         precondition(result.resolvedLayout.spacing == 6 && result.resolvedLayout.cardCornerRadius == 13)

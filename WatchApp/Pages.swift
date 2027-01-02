@@ -15,7 +15,9 @@ struct PageView: View {
             CountdownView(page: page, isVisible: isVisible)
         case "skincare":
             SkincareView(page: page)
-        case "codex", "weather":
+        case "weather":
+            WeatherView(page: page, isVisible: isVisible)
+        case "codex":
             InfoRowsView(page: page)
         case "actions":
             ActionsView(page: page)

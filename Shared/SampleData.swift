@@ -48,13 +48,7 @@ enum SampleData {
             ),
             PageConfig(
                 id: "weather", type: "weather", title: "长沙", icon: "cloud.fill",
-                subtitle: "阴 · 最高 8°C 最低 1°C",
-                body: "仅供参考",
-                rows: [
-                    InfoRow(label: "气温", value: "3°C"),
-                    InfoRow(label: "穿衣", value: "厚外套+毛衣"),
-                    InfoRow(label: "空气", value: "轻度污染，戴口罩")
-                ],
+                rows: [],
                 location: "长沙"
             ),
             PageConfig(
