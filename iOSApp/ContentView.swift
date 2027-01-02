@@ -2,10 +2,63 @@ import SwiftUI
 
 struct ContentView: View {
     @AppStorage("configURLMemo") private var configURLMemo = ConfigStore.defaultConfigURL
+    @Environment(\.scenePhase) private var phase
+    @StateObject private var setup = PhoneSetup()
+    @FocusState private var editing: Bool
+
+    private var personalSync: some View {
+        Section {
+            HStack(spacing: 14) {
+                Image(systemName: setup.linked ? "checkmark.circle.fill" : "applewatch")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(setup.linked ? Color.green : Color.indigo)
+                    .frame(width: 46, height: 52)
+                    .background(Color.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(setup.linked ? "手表已授权" : "授权给 Apple Watch").font(.headline)
+                    Text(ConfigStore.syncRepository).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.vertical, 4)
+            if !setup.linked {
+                Label(setup.availability, systemImage: setup.reachable ? "checkmark.circle" : "info.circle")
+                    .font(.subheadline).foregroundStyle(setup.reachable ? Color.green : Color.secondary)
+                SecureField("在这里粘贴专用 GitHub 令牌", text: $setup.input)
+                    .privacySensitive()
+                    .focused($editing)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .disabled(setup.running)
+                if !setup.input.isEmpty && WatchSetup.cleaned(setup.input) == nil {
+                    Text("请粘贴完整令牌，不要包含空格或换行。").font(.footnote).foregroundStyle(.orange)
+                }
+                Button {
+                    editing = false
+                    setup.start()
+                } label: {
+                    HStack {
+                        if setup.running { ProgressView() }
+                        Text(setup.running ? "正在连接…" : "发送到手表并连接").fontWeight(.semibold)
+                    }.frame(maxWidth: .infinity, minHeight: 30)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!setup.canSend)
+            }
+            if !setup.progress.isEmpty {
+                Text(setup.progress).font(.subheadline)
+                    .foregroundStyle(setup.linked ? Color.green : Color.primary)
+            }
+        } header: {
+            Text("个人同步")
+        } footer: {
+            Text("仅首次授权需要打开手机。验证成功后，令牌保存在手表钥匙串，手表会独立更新。")
+        }
+    }
 
     var body: some View {
         NavigationStack {
             Form {
+                personalSync
                 Section("Apple Watch") {
                     Label("在手表打开 Assistant", systemImage: "applewatch")
                         .font(.headline)
@@ -23,12 +76,11 @@ struct ContentView: View {
                     Text("请勿将取件码、位置或私人消息写入公开配置。")
                         .font(.footnote)
                 }
-                Section("个人同步") {
-                    Text("首次在手表总览的设置中连接私人仓库，之后手表自己更新，无需打开手机 App。点总览里的更新可立即刷新所有页面。")
-                    Text("取件码和商品名由私人清单提供。手表勾选后会回传状态，语音和快捷请求仍由你逐条确认。")
-                        .font(.footnote)
-                }
             }.navigationTitle("Assistant")
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: phase, initial: true) { _, phase in
+                    setup.update(active: phase == .active, background: phase == .background)
+                }
         }
     }
 }

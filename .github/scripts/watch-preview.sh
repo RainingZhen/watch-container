@@ -48,7 +48,7 @@ while read -r number page <&3; do
   case "$page" in
     cooking-detail) base=cooking; scene="$page" ;;
     todo-detail) base=todo; scene="$page" ;;
-    order|glance-mid) base=glance; scene="$page" ;;
+    order|glance-mid|setup) base=glance; scene="$page" ;;
     scrub) base=weather; scene="$page" ;;
     rail-hours|rail-seconds|rail-open|launcher) base=rail-ticket; scene="$page" ;;
     parcel-*) base=parcel; scene="$page" ;;

@@ -9,6 +9,21 @@ permissions:
   contents: read
 
 jobs:
+  phone:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ensure XcodeGen is available
+        run: command -v xcodegen || brew install xcodegen
+      - name: Capture first launch on iPhone with empty setup form
+        run: bash .github/scripts/phone-preview.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Assistant-iPhone-preview
+          path: phone-preview/
+          if-no-files-found: error
+
   preview:
     runs-on: macos-26
     timeout-minutes: 40

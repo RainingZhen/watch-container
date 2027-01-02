@@ -102,6 +102,8 @@ struct StoreChecks {
 
         try await checkOutbox(store)
         try await PrivateRemoteTests.run()
+        try await PrivateWatchSetupTests.run()
+        try await PrivateConnectionTests.run()
         try PrivateDocumentTests.run()
         try checkPrivateState()
         print("Configuration, ordering, daily state, tasks, parcels and offline outbox checks passed")

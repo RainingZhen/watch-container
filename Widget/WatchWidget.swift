@@ -29,17 +29,11 @@ struct AssistantProvider: TimelineProvider {
             switch schedule {
             case .countdown:
                 if let target = entry.config.countdownPage?.parsedTargetDate {
-                    // 只排天数变化、最后一天和开售三个节点。最后一天使用系统计时文本。
-                    var cursor = entry.date
-                    while cursor < target, entries.count < 9 {
-                        let remaining = target.timeIntervalSince(cursor)
-                        let days = ceil(remaining / 86_400)
-                        if remaining < 86_400 { cursor = target }
-                        else if days <= 2 { cursor = target.addingTimeInterval(-86_399) }
-                        else { cursor = target.addingTimeInterval(-(days - 1) * 86_400) }
-                        entries.append(AssistantEntry(date: cursor, config: entry.config))
+                    let dates = RailCountdown.widgetDates(target: target, after: entry.date)
+                    for date in dates {
+                        entries.append(AssistantEntry(date: date, config: entry.config))
                     }
-                    if cursor < target { policy = .atEnd }
+                    if let last = dates.last, last < target { policy = .atEnd }
                 }
             case .skincare:
                 let calendar = Calendar.current

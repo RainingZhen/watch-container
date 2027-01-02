@@ -75,6 +75,7 @@ enum WatchPreview {
 struct WatchContainerWatchApp: App {
     @Environment(\.scenePhase) private var phase
     @State private var pendingStateSync: Task<Void, Never>?
+    @StateObject private var setupReceiver = WatchSetupReceiver()
     #if targetEnvironment(simulator)
     @StateObject private var store = WatchPreview.makeStore()
     #else
@@ -118,6 +119,7 @@ struct WatchContainerWatchApp: App {
                     #if targetEnvironment(simulator)
                     if WatchPreview.pageID != nil { return }
                     #endif
+                    setupReceiver.update(store: store, active: phase == .active)
                     if phase == .background {
                         scheduleRefresh()
                         return

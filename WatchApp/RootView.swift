@@ -319,6 +319,7 @@ struct RootView: View {
         let scene = WatchPreview.scene
         guard (showingGlance ? store.config.page(type: "glance")?.id : selectedID) == requested else { return }
         if scene == "order" { panel = .order }
+        if scene == "setup" { panel = .settings }
         if scene == "cooking-detail" || scene == "todo-detail" { panel = .detail(selectedID) }
         try? await Task.sleep(for: .milliseconds(450))
         guard !Task.isCancelled else { return }

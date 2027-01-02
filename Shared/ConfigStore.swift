@@ -282,10 +282,16 @@ final class ConfigStore: ObservableObject {
         return "个人同步未完成，保留缓存"
     }
 
-    func connectSync(_ input: String) async {
-        guard !isChecking else { return }
+    #if STORE_CHECKS
+    var testTransport: PrivateRemote.Transport?
+    #endif
+
+    @discardableResult
+    func connectSync(_ input: String) async -> WatchSetup.Result {
+        guard !isChecking else { return .busy }
         let token = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else { syncStatus = "请填写专用令牌"; return }
+        guard !token.isEmpty else { syncStatus = "请填写专用令牌"; return .invalid }
+        let wasConnected = syncConnected
         let id = UUID()
         activeRequest = id
         isChecking = true
@@ -299,8 +305,24 @@ final class ConfigStore: ObservableObject {
         }
         do {
             try await syncPrivate(token: token, id: id, connecting: true)
+            guard activeRequest == id, syncConnected else { return .failed }
+            return .connected
         } catch {
-            if activeRequest == id { syncStatus = Self.syncError(error) }
+            guard activeRequest == id else { return .unknown }
+            if !wasConnected && syncConnected {
+                syncStatus = "已连接，待回传手表操作"
+                return .pendingWrites
+            }
+            syncStatus = Self.syncError(error)
+            if let failure = error as? PrivateRemote.Failure {
+                switch failure {
+                case .denied: return .denied
+                case .unavailable: return .offline
+                case .settings: return .invalid
+                default: break
+                }
+            }
+            return .failed
         }
     }
 
@@ -318,7 +340,12 @@ final class ConfigStore: ObservableObject {
 
     private func syncPrivate(token: String, id: UUID, connecting: Bool = false) async throws {
         let previous = try PrivateCache.load()
+        #if STORE_CHECKS
+        guard let testTransport else { throw PrivateRemote.Failure.unavailable }
+        let remote = PrivateRemote(repo: Self.syncRepository, token: token, transport: testTransport)
+        #else
         let remote = PrivateRemote(repo: Self.syncRepository, token: token)
+        #endif
         let delta = try await remote.fetch(known: previous?.hashes ?? [:],
                                            paths: PrivateDocuments.paths.union([WatchState.path]),
                                            pinnedID: previous?.repoID)
@@ -329,11 +356,16 @@ final class ConfigStore: ObservableObject {
         let order = try PrivateDocuments.pageOrder(cache.files)
         let oldOrder = try PrivateDocuments.pageOrder(previous?.files ?? [:])
         let count = PrivateDocuments.paths.filter { previous?.hashes[$0] != delta.hashes[$0] }.count
-        if connecting && !WatchSecrets.save(token, account: "sync") {
-            syncStatus = "钥匙串保存失败，请重新连接"
-            return
+        let original = connecting ? WatchSecrets.load("sync") : nil
+        if connecting && !WatchSecrets.save(token, account: "sync") { throw SyncStorageFailure.keychain }
+        do {
+            if previous?.hashes != delta.hashes { try cache.save() }
+        } catch {
+            if connecting && !WatchSecrets.save(original ?? "", account: "sync") {
+                throw SyncStorageFailure.keychain
+            }
+            throw error
         }
-        if previous?.hashes != delta.hashes { try cache.save() }
         if connecting {
             SharedStorage.defaults.set(true, forKey: "personalSyncEnabled")
             syncConnected = true
@@ -352,6 +384,11 @@ final class ConfigStore: ObservableObject {
             LocalState.acknowledge(pending)
             syncStatus = "已同步 \(pending.count) 项操作"
         }
+    }
+
+    private enum SyncStorageFailure: LocalizedError {
+        case keychain
+        var errorDescription: String? { "钥匙串保存失败，请重新连接" }
     }
 
     /// 负一屏和首页固定，其余按本机顺序排列。新增页保持配置中的相对顺序。

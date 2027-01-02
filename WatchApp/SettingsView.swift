@@ -15,6 +15,12 @@ struct SettingsView: View {
                     Text(store.syncStatus).font(layout.font(12))
                 }
                 if !store.syncConnected || choosingToken {
+                    if !store.syncConnected {
+                        Label("用 iPhone 授权", systemImage: "iphone")
+                            .font(layout.font(14, .semibold))
+                        Text("保持手表亮屏，打开手机上的 Assistant，粘贴令牌并发送。")
+                            .font(layout.font(12)).foregroundStyle(.secondary)
+                    }
                     SecureField("专用 GitHub 令牌", text: $syncInput)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
                         .privacySensitive()
@@ -24,8 +30,8 @@ struct SettingsView: View {
                         let input = syncInput
                         syncInput = ""
                         Task {
-                            await store.connectSync(input)
-                            if store.syncConnected { choosingToken = false }
+                            let result = await store.connectSync(input)
+                            if result == .connected || result == .pendingWrites { choosingToken = false }
                         }
                     }
                     .disabled(store.isChecking || syncInput.isEmpty)

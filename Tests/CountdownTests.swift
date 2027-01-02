@@ -9,8 +9,8 @@ struct CountdownTests {
         }
         precondition(RailCountdown(target: nil).phase == .unavailable)
         precondition(RailCountdown(target: nil).nextUpdate == nil)
-        precondition(clock(14 * 86_400 + 12_000).text == "15 天")
-        precondition(clock(86_401).nextUpdate == start.addingTimeInterval(1))
+        checkBeijingDates()
+        precondition(clock(86_401).nextUpdate == start.addingTimeInterval(2))
         precondition(clock(86_400).phase == .days(1))
         precondition(clock(86_400).nextUpdate == start.addingTimeInterval(1))
         precondition(clock(86_399).text == "23 小时 59 分")
@@ -43,5 +43,38 @@ struct CountdownTests {
             precondition(time == target)
         }
         print("Rail countdown and reminder checks passed")
+    }
+
+    private static func checkBeijingDates() {
+        let iso = ISO8601DateFormatter()
+        func date(_ stamp: String) -> Date { iso.date(from: stamp)! }
+        let sale = date("2027-01-16T12:00:00+08:00")
+        let morning = date("2027-01-02T09:31:00+08:00")
+        let midnight = date("2027-01-03T00:00:00+08:00")
+        for now in [morning, date("2027-01-02T12:00:00+08:00"), midnight.addingTimeInterval(-1)] {
+            let clock = RailCountdown(target: sale, now: now)
+            precondition(clock.text == "14 天" && clock.nextUpdate == midnight)
+        }
+        precondition(RailCountdown(target: sale, now: date("2027-01-02T16:00:00Z")).text == "13 天")
+        let firstBatch = RailCountdown.widgetDates(target: sale, after: morning)
+        precondition(firstBatch.count == 8 && firstBatch.first == midnight)
+        precondition(firstBatch.last == date("2027-01-10T00:00:00+08:00"))
+
+        let lastDay = date("2027-01-15T00:00:00+08:00")
+        let noon = date("2027-01-15T12:00:00+08:00")
+        let firstMinute = noon.addingTimeInterval(1)
+        let before = lastDay.addingTimeInterval(-1)
+        precondition(RailCountdown(target: sale, now: before).phase == .days(2))
+        precondition(RailCountdown(target: sale, now: lastDay).nextUpdate == firstMinute)
+        precondition(RailCountdown(target: sale, now: noon).phase == .days(1))
+        precondition(RailCountdown(target: sale, now: firstMinute).text == "23 小时 59 分")
+        precondition(RailCountdown.widgetDates(target: sale, after: before) == [lastDay, firstMinute, sale])
+        precondition(RailCountdown.widgetDates(target: sale, after: firstMinute) == [sale])
+        precondition(RailCountdown.widgetDates(target: sale, after: sale).isEmpty)
+
+        // 零点开售时，倒数第一天的零点恰好剩 24 小时，下一秒才进入时分模式。
+        let midnightSale = date("2027-01-16T00:00:00+08:00")
+        precondition(RailCountdown.widgetDates(target: midnightSale, after: before)
+                     == [lastDay, lastDay.addingTimeInterval(1), midnightSale])
     }
 }

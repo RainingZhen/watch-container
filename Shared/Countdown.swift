@@ -13,6 +13,13 @@ struct RailCountdown {
     let phase: Phase
     let nextUpdate: Date?
 
+    // 铁路按北京时间开售，设备所在时区和系统日历不参与日期计算。
+    private static let beijing: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? TimeZone(secondsFromGMT: 8 * 3600)!
+        return calendar
+    }()
+
     init(target: Date?, now: Date = .now, secondsVisible: Bool = true) {
         guard let target else {
             phase = .unavailable
@@ -24,9 +31,14 @@ struct RailCountdown {
             phase = .onSale
             nextUpdate = nil
         } else if left >= 86_400 {
-            let days = Int(ceil(left / 86_400))
-            phase = .days(days)
-            nextUpdate = target.addingTimeInterval(days == 1 ? -86_399 : -Double(days - 1) * 86_400)
+            let calendar = Self.beijing
+            let today = calendar.startOfDay(for: now)
+            let saleDay = calendar.startOfDay(for: target)
+            let days = calendar.dateComponents([.day], from: today, to: saleDay).day ?? 1
+            phase = .days(max(1, days))
+            // 每到零点减一天。恰好剩 24 小时仍显示 1 天，下一秒切换为时分。
+            let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today.addingTimeInterval(86_400)
+            nextUpdate = min(tomorrow, target.addingTimeInterval(-86_399))
         } else if left <= 300 && secondsVisible {
             let seconds = Int(ceil(left))
             phase = .seconds(seconds)
@@ -38,6 +50,22 @@ struct RailCountdown {
             let tick = target.addingTimeInterval(1 - Double(minutes) * 60)
             nextUpdate = min(tick, secondsVisible ? target.addingTimeInterval(-300) : target)
         }
+    }
+
+    /// 小组件沿用首页的天数切换时刻，最后一天交给系统计时文本，开售时再更新。
+    static func widgetDates(target: Date, after start: Date) -> [Date] {
+        var dates: [Date] = []
+        var cursor = start
+        while cursor < target, dates.count < 8 {
+            let clock = RailCountdown(target: target, now: cursor)
+            if case .days = clock.phase, let next = clock.nextUpdate {
+                cursor = next
+            } else {
+                cursor = target
+            }
+            dates.append(cursor)
+        }
+        return dates
     }
 
     var text: String {
