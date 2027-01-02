@@ -20,7 +20,12 @@ struct ContentView: View {
                         .font(.footnote).autocorrectionDisabled().textInputAutocapitalization(.never)
                     Text("仅保存在这部 iPhone。请在手表首页右滑进入「设置」填写实际配置地址。在线配置可更新已有页面的内容和布局，新增功能需安装新版。")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text("不要将取件码、位置或私人消息写入公开配置。取件码可直接在手表上录入。")
+                    Text("请勿将取件码、位置或私人消息写入公开配置。")
+                        .font(.footnote)
+                }
+                Section("个人同步") {
+                    Text("首次在手表总览的设置中连接私人仓库，之后手表自己更新，无需打开手机 App。点总览里的更新可立即刷新所有页面。")
+                    Text("取件码和商品名由私人清单提供。手表勾选后会回传状态，语音和快捷请求仍由你逐条确认。")
                         .font(.footnote)
                 }
             }.navigationTitle("Assistant")

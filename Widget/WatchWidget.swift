@@ -107,7 +107,10 @@ private struct AssistantIcon: View {
             if mode == .fullColor, Bundle.main.url(forResource: "icon-1024", withExtension: "png") != nil {
                 Image("icon-1024").resizable().scaledToFit().clipShape(Circle())
             } else {
-                Image(systemName: "a.circle.fill").resizable().scaledToFit().widgetAccentable()
+                Image("AssistantFace")
+                    .renderingMode(.template)
+                    .resizable().scaledToFit()
+                    .widgetAccentable()
             }
         }
         .accessibilityLabel("打开 Assistant")

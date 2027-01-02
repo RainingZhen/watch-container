@@ -50,7 +50,8 @@ while read -r number page <&3; do
     todo-detail) base=todo; scene="$page" ;;
     order|glance-mid) base=glance; scene="$page" ;;
     scrub) base=weather; scene="$page" ;;
-    rail-hours|rail-seconds|rail-open) base=rail-ticket; scene="$page" ;;
+    rail-hours|rail-seconds|rail-open|launcher) base=rail-ticket; scene="$page" ;;
+    parcel-*) base=parcel; scene="$page" ;;
   esac
   SIMCTL_CHILD_WATCH_PREVIEW_PAGE="$base" SIMCTL_CHILD_WATCH_PREVIEW_SCENE="$scene" xcrun simctl launch \
     --terminate-running-process "$watch" "$identifier"

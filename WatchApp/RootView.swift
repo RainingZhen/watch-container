@@ -84,22 +84,21 @@ struct RootView: View {
     @State private var showingGlance = false
     @State private var panel: Panel?
     @State private var scrubbing = false
-    @State private var lastCrownTime: TimeInterval = 0
     @FocusState private var crownFocused: Bool
     @GestureState(resetTransaction: Transaction(animation: .spring(response: 0.3, dampingFraction: 0.94)))
     private var pan = Pan()
 
     private var pages: [PageConfig] { store.orderedPages.filter { $0.type != "glance" } }
     private var index: Int { pages.firstIndex { $0.id == selectedID } ?? 0 }
-    private var canBrowse: Bool { panel == nil && !showingGlance && phase == .active }
+    private var crownEnabled: Bool { panel == nil && phase == .active && !pages.isEmpty }
+    private var canBrowse: Bool { crownEnabled && !showingGlance }
     private var spring: Animation? {
         reduceMotion ? nil : .spring(response: 0.29, dampingFraction: 0.93)
     }
 
     private func go(_ target: Int, animated: Bool = true, feedback: Bool = true) {
         guard pages.indices.contains(target) else { return }
-        lastCrownTime = ProcessInfo.processInfo.systemUptime
-        let changed = target != index
+        let changed = showingGlance || target != index
         withAnimation(animated ? spring : nil) {
             selectedID = pages[target].id
             showingGlance = false
@@ -108,12 +107,16 @@ struct RootView: View {
     }
 
     private var crown: Binding<Double> {
-        Binding(get: { Double(index) }, set: { value in
-            guard canBrowse, !scrubbing, pan.axis == .undecided else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            let target = WatchPaging.step(from: index, to: value, count: pages.count)
-            guard target != index, now - lastCrownTime >= 0.12 else { return }
-            go(target)
+        Binding(get: { showingGlance ? -1 : Double(index) }, set: { value in
+            guard crownEnabled, !scrubbing, pan.axis == .undecided,
+                  let target = WatchPaging.detent(value, in: -1...(pages.count - 1)) else { return }
+            let current = showingGlance ? -1 : index
+            guard current != target else { return }
+            if target == -1 {
+                setGlance(true)
+            } else {
+                go(target, animated: abs(target - current) == 1)
+            }
         })
     }
 
@@ -127,7 +130,6 @@ struct RootView: View {
                 if state.axis == .horizontal { state.x = min(width, max(-width, dx)) }
             }
             .onEnded { value in
-                lastCrownTime = ProcessInfo.processInfo.systemUptime
                 let dx = value.translation.width
                 guard panel == nil, !scrubbing,
                       WatchPaging.lock(pan.axis, x: dx, y: value.translation.height, threshold: 5) == .horizontal,
@@ -145,7 +147,10 @@ struct RootView: View {
 
     private func setGlance(_ show: Bool) {
         guard showingGlance != show else { return }
-        withAnimation(spring) { showingGlance = show }
+        withAnimation(spring) {
+            if show { selectedID = "rail-ticket" }
+            showingGlance = show
+        }
         WKInterfaceDevice.current().play(.click)
     }
 
@@ -160,7 +165,6 @@ struct RootView: View {
             showingGlance = false
             selectedID = id
         }
-        lastCrownTime = ProcessInfo.processInfo.systemUptime
     }
 
     private func handlePending() {
@@ -195,12 +199,8 @@ struct RootView: View {
             if case .detail = panel { panel = nil }
             if !pages.contains(where: { $0.id == selectedID }) { route("rail-ticket") }
         }
-        .onChange(of: scrubbing) { _, down in
-            if !down { lastCrownTime = ProcessInfo.processInfo.systemUptime }
-        }
-        .onChange(of: canBrowse, initial: true) { _, active in
+        .onChange(of: crownEnabled, initial: true) { _, active in
             crownFocused = active
-            lastCrownTime = ProcessInfo.processInfo.systemUptime
         }
         .onChange(of: phase) { _, newPhase in
             if newPhase == .active { handlePending() }
@@ -275,19 +275,19 @@ struct RootView: View {
             PageIndicator(index: index, count: pages.count, screenWidth: width,
                           position: CGFloat(index) - shift / width, scrubbing: $scrubbing,
                           select: { target, animate in go(target, animated: animate) })
-                .focusable(canBrowse && pages.count > 1)
-                .focused($crownFocused)
-                .digitalCrownRotation(detent: crown, from: 0, through: Double(max(1, pages.count - 1)),
-                                      by: 1, sensitivity: .low, isContinuous: false,
-                                      isHapticFeedbackEnabled: false)
                 .opacity(1 - backdrop)
                 .allowsHitTesting(canBrowse && pan.axis == .undecided)
                 .accessibilityHidden(showingGlance)
                 .accessibilityAction(named: "打开总览") {
-                    go(0, animated: false, feedback: false)
                     setGlance(true)
                 }
         }
+        // 表冠属于整个浏览区域。总览隐藏胶囊时仍保留同一个表冠焦点。
+        .focusable(crownEnabled)
+        .focused($crownFocused)
+        .digitalCrownRotation(detent: crown, from: -1, through: Double(max(0, pages.count - 1)),
+                              by: 1, sensitivity: .low, isContinuous: false,
+                              isHapticFeedbackEnabled: false)
     }
 
     private func pageStack(size: CGSize, shift: CGFloat, covered: Bool) -> some View {
@@ -320,7 +320,6 @@ struct RootView: View {
         guard (showingGlance ? store.config.page(type: "glance")?.id : selectedID) == requested else { return }
         if scene == "order" { panel = .order }
         if scene == "cooking-detail" || scene == "todo-detail" { panel = .detail(selectedID) }
-        if scene == "scrub" { scrubbing = true }
         try? await Task.sleep(for: .milliseconds(450))
         guard !Task.isCancelled else { return }
         let active = showingGlance ? store.config.page(type: "glance")?.id : selectedID
@@ -342,36 +341,45 @@ private struct PageIndicator: View {
     @State private var axis = WatchPaging.Axis.undecided
     @State private var cursor: CGFloat?
     @State private var startedAt: Date?
+    @State private var held = false
     @GestureState private var pressed = false
 
-    private var expanded: Bool { (scrubbing || pressed) && axis != .vertical }
+    private var expanded: Bool {
+        #if targetEnvironment(simulator)
+        if WatchPreview.scene == "scrub" { return true }
+        #endif
+        return scrubbing && (axis == .horizontal || (held && axis == .undecided))
+    }
 
     var body: some View {
         let spacing: CGFloat = min(14, (screenWidth - 50) / CGFloat(max(1, count - 1)))
-        let dots = WatchPaging.compactDots(position: position, count: count)
+        let dots = WatchPaging.compactDots(index: index, position: position, count: count)
         let track = expanded ? spacing * CGFloat(max(0, count - 1)) : (dots.last?.x ?? 0)
-        ZStack(alignment: .leading) {
+        ZStack {
             if expanded {
                 ForEach(0..<count, id: \.self) { i in
                     Circle().fill(.white.opacity(0.46))
                         .frame(width: 5, height: 5)
                         .frame(width: 10, height: 12)
-                        .offset(x: CGFloat(i) * spacing)
+                        .offset(x: CGFloat(i) * spacing - track / 2)
+                        .transition(.identity)
                 }
                 Circle().fill(.white)
                     .frame(width: 10, height: 10)
-                    .offset(x: max(0, min(CGFloat(count - 1), cursor ?? position)) * spacing)
+                    .offset(x: max(0, min(CGFloat(count - 1), cursor ?? position)) * spacing - track / 2)
+                    .transition(.identity)
             } else {
                 ForEach(Array(dots.enumerated()), id: \.offset) { _, dot in
                     Circle()
                         .fill(Color.white.opacity(0.44 + 0.56 * Double(dot.highlight)))
                         .frame(width: 5 + 2 * dot.highlight, height: 5 + 2 * dot.highlight)
                         .frame(width: 10, height: 12)
-                        .offset(x: dot.x)
+                        .offset(x: dot.x - track / 2)
+                        .transition(.identity)
                 }
             }
         }
-        .frame(width: 10 + track, height: expanded ? 27 : 18, alignment: .leading)
+        .frame(width: 10 + track, height: expanded ? 27 : 18)
         .padding(.horizontal, expanded ? 10 : 8)
         .background(.ultraThinMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(.white.opacity(0.26), lineWidth: 0.7))
@@ -383,10 +391,11 @@ private struct PageIndicator: View {
             .updating($pressed) { _, active, _ in active = true }
             .onChanged { value in
                 if startIndex == nil {
+                    // 按住时先让表冠让出控制权，轻点无需展开整条页码。
+                    scrubbing = true
                     startIndex = index
                     startedAt = value.time
                 }
-                scrubbing = true
                 let dx = value.translation.width
                 let direction = WatchPaging.lock(axis, x: dx, y: value.translation.height, threshold: 6)
                 axis = direction
@@ -397,12 +406,17 @@ private struct PageIndicator: View {
                 if Int(next.rounded()) != index { select(Int(next.rounded()), false) }
             }
             .onEnded { value in
-                let isTap = WatchPaging.isTap(axis: axis, dx: value.translation.width,
+                let isTap = !held && WatchPaging.isTap(axis: axis, dx: value.translation.width,
                                                 dy: value.translation.height,
                                                 duration: startedAt.map { value.time.timeIntervalSince($0) } ?? 1)
                 reset()
                 if isTap { select(0, index == 1) }
             })
+        .task(id: pressed) {
+            guard pressed else { return }
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            if startIndex != nil && axis == .undecided { held = true }
+        }
         .onChange(of: pressed) { _, down in if !down { reset() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("页码，轻点回首页")
@@ -414,6 +428,7 @@ private struct PageIndicator: View {
     }
 
     private func reset() {
+        held = false
         axis = .undecided
         cursor = nil
         startedAt = nil

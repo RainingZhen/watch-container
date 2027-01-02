@@ -26,7 +26,8 @@ def prepare():
     (out / "pages.txt").open("a").writelines(f"{i:02d} {name}\n" for i, name in enumerate(extra, 11))
     # Frame 18 is the later reading of the live countdown in the same session.
     with (out / "pages.txt").open("a") as plan:
-        plan.write("19 glance-mid\n")
+        plan.write("19 glance-mid\n20 launcher\n21 parcel-single\n22 parcel-double\n"
+                   "23 parcel-detail\n24 parcel-many\n25 parcel-empty\n")
     devices = load(out / "devices.json")["devicetypes"]
     runtimes = load(out / "runtimes.json")["runtimes"]
     runtimes = sorted((r for r in runtimes
@@ -62,7 +63,7 @@ def verify():
     second = (out / "pages/18-rail-later.png").read_bytes()
     if hashlib.sha256(second).digest() in seen or struct.unpack(">II", second[16:24]) != (396, 484):
         raise ValueError("Expected a second distinct countdown frame at 396 x 484")
-    if len(seen) != 11 + len(extra):
+    if len(seen) != 24:
         raise ValueError("Missing page screenshots")
 
 

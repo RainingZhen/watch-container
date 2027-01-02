@@ -175,7 +175,7 @@ struct SkincareView: View {
             .overlay(RoundedRectangle(cornerRadius: layout.radius(15))
                 .stroke(Color.white.opacity(0.22), lineWidth: 1))
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PageTapStyle())
         .accessibilityValue(isDone ? "已完成" : "未完成")
     }
 }
@@ -231,7 +231,7 @@ struct ActionsView: View {
                             .frame(maxWidth: .infinity, minHeight: 53)
                             .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: layout.radius(17)))
                         }
-                        .buttonStyle(PressableStyle())
+                        .buttonStyle(PageTapStyle())
                     }
                 }
                 Text(status).font(layout.font(11)).foregroundStyle(.secondary).lineLimit(2)
@@ -278,97 +278,6 @@ private struct ActionForm: View {
     }
 }
 
-struct ParcelView: View {
-    @Environment(\.watchLayout) private var layout
-    let page: PageConfig
-    @State private var editing = false
-    @State private var local: PageConfig?
-    @State private var done = false
-    private var key: String { "localParcel." + page.id }
-    private var item: PageConfig { local ?? page }
-
-    var body: some View {
-        FittedPage {
-            VStack(alignment: .leading, spacing: layout.spacingValue) {
-                Label(page.title, systemImage: page.symbolName).font(layout.titleFont()).watchHeading()
-                if item.parcelCode.isEmpty {
-                    Image(systemName: "shippingbox").font(layout.font(26)).foregroundStyle(.mint)
-                    Text("暂无待取包裹").font(layout.titleFont(15))
-                    Text("取件信息只保存在手表上").font(layout.font(11)).foregroundStyle(.secondary)
-                } else {
-                    Text(item.location ?? "取件码").font(layout.font(13)).lineLimit(2)
-                    Text(item.parcelCode).font(layout.titleFont(28, .bold)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.55).privacySensitive()
-                    if let detail = item.detail { Text(detail).font(layout.font(11)).lineLimit(2) }
-                    Button {
-                        done.toggle()
-                        LocalState.setParcelDone(done, page: item)
-                        WKInterfaceDevice.current().play(.click)
-                    } label: {
-                        Label(done ? "已取件 · 撤销" : "标记已取件", systemImage: done ? "arrow.uturn.backward" : "checkmark")
-                            .font(layout.font(13, .semibold))
-                    }
-                    .tint(done ? .gray : .green)
-                }
-                Button(item.parcelCode.isEmpty ? "添加取件码" : "录入新包裹") { editing = true }
-                    .font(layout.font(13, .semibold))
-            }
-        }
-        .onChange(of: [page.id, page.parcelCode, page.location ?? ""], initial: true) { _, _ in
-            let data = UserDefaults.standard.data(forKey: key)
-            local = data.flatMap { try? JSONDecoder().decode(PageConfig.self, from: $0) }
-            done = LocalState.parcelDone(page: local ?? page)
-        }
-        .sheet(isPresented: $editing) {
-            ParcelEntry(canClear: local != nil) { code, location in
-                if code.isEmpty {
-                    UserDefaults.standard.removeObject(forKey: key)
-                    local = nil
-                    done = LocalState.parcelDone(page: page)
-                } else {
-                    var next = PageConfig(id: page.id, type: page.type, title: page.title)
-                    next.code = code
-                    next.location = location.isEmpty ? nil : location
-                    guard let data = try? JSONEncoder().encode(next) else { return }
-                    UserDefaults.standard.set(data, forKey: key)
-                    local = next
-                    done = false
-                    LocalState.setParcelDone(false, page: next)
-                }
-            }
-        }
-    }
-}
-
-private struct ParcelEntry: View {
-    @Environment(\.dismiss) private var dismiss
-    let canClear: Bool
-    let save: (String, String) -> Void
-    @State private var code = ""
-    @State private var location = ""
-    @State private var confirmClear = false
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                TextField("取件码", text: $code)
-                TextField("位置（选填）", text: $location)
-                Button(canClear ? "替换本地包裹" : "保存到手表") {
-                    save(code.trimmingCharacters(in: .whitespacesAndNewlines), location)
-                    dismiss()
-                }.disabled(code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                if canClear {
-                    Button("移除本地包裹", role: .destructive) { confirmClear = true }
-                        .alert("移除后将显示原配置中的包裹", isPresented: $confirmClear) {
-                            Button("移除", role: .destructive) { save("", ""); dismiss() }
-                            Button("取消", role: .cancel) {}
-                        }
-                }
-            }.navigationTitle("取件信息")
-        }
-    }
-}
-
 struct VoiceView: View {
     @Environment(\.watchLayout) private var layout
     let page: PageConfig
@@ -395,14 +304,14 @@ struct VoiceView: View {
                         .frame(maxWidth: .infinity, minHeight: 35)
                         .background(empty ? Color.white.opacity(0.10) : Color.indigo, in: Capsule())
                 }
-                .buttonStyle(PressableStyle()).disabled(empty)
+                .buttonStyle(PageTapStyle()).disabled(empty)
                 Button { showOutbox = true } label: {
                     Label("查看发件箱", systemImage: "tray.full.fill")
                         .font(layout.font(13, .semibold)).foregroundStyle(.mint)
                         .frame(maxWidth: .infinity, minHeight: 35)
                         .background(Color.mint.opacity(0.14), in: Capsule())
                 }
-                .buttonStyle(PressableStyle())
+                .buttonStyle(PageTapStyle())
                 Text(status).font(layout.font(11)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.74).frame(maxWidth: .infinity)
             }

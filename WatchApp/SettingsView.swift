@@ -4,9 +4,36 @@ import WatchKit
 struct SettingsView: View {
     @Environment(\.watchLayout) private var layout
     @EnvironmentObject private var store: ConfigStore
+    @State private var syncInput = ""
+    @State private var choosingToken = false
 
     var body: some View {
         Form {
+            Section("个人同步") {
+                Text(ConfigStore.syncRepository).font(layout.font(11)).foregroundStyle(.secondary)
+                if !store.syncStatus.isEmpty {
+                    Text(store.syncStatus).font(layout.font(12))
+                }
+                if !store.syncConnected || choosingToken {
+                    SecureField("专用 GitHub 令牌", text: $syncInput)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .privacySensitive()
+                    Text("只授权这个私库的内容读写。自动同步清单及勾选状态，语音仍需逐条确认。")
+                        .font(layout.font(11)).foregroundStyle(.secondary)
+                    Button(store.isChecking ? "请稍候…" : "连接并同步") {
+                        let input = syncInput
+                        syncInput = ""
+                        Task {
+                            await store.connectSync(input)
+                            if store.syncConnected { choosingToken = false }
+                        }
+                    }
+                    .disabled(store.isChecking || syncInput.isEmpty)
+                } else {
+                    Button("更换令牌") { choosingToken = true }
+                    Button("断开并保留缓存") { store.disconnectSync() }.disabled(store.isChecking)
+                }
+            }
             Section("在线配置 v\(store.config.version)") {
                 Picker("更新模式", selection: $store.updateMode) {
                     ForEach(UpdateMode.allCases) { mode in Text(mode.rawValue).tag(mode) }

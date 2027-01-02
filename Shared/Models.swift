@@ -128,6 +128,8 @@ struct PageConfig: Codable, Identifiable {
     /// parcel 柜子位置 / weather 城市等
     var location: String?
     var detail: String?
+    /// nil 兼容旧单件记录；空数组表示已明确清空。
+    var parcels: [ParcelItem]?
 
     var symbolName: String { icon ?? "square.grid.2x2" }
     var parcelCode: String { (code ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }

@@ -66,8 +66,7 @@ struct GlanceView: View {
                 HStack(spacing: 5) {
                     tool("顺序", "arrow.up.arrow.down", order)
                     tool("更新", store.isChecking ? "hourglass" : (store.hasPendingUpdate ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath")) {
-                        if store.hasPendingUpdate { settings() }
-                        else { Task { await store.checkForUpdate(manual: true) } }
+                        Task { await store.checkForUpdate(manual: true) }
                     }
                     .disabled(store.isChecking)
                     tool("设置", "gearshape.fill", settings)
@@ -106,7 +105,7 @@ struct GlanceView: View {
             .frame(maxWidth: .infinity, minHeight: 46, maxHeight: 61)
             .background(Color.black.opacity(0.45), in: RoundedRectangle(cornerRadius: layout.radius(18)))
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PageTapStyle())
     }
 
     private func tile(_ title: String, value: String, icon: String, tint: Color, perform: @escaping () -> Void) -> some View {
@@ -120,7 +119,7 @@ struct GlanceView: View {
             .background(Color.black.opacity(0.54))
             .clipShape(RoundedRectangle(cornerRadius: layout.radius(18)))
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PageTapStyle())
     }
 
     private func tool(_ title: String, _ icon: String, _ perform: @escaping () -> Void) -> some View {
@@ -132,7 +131,7 @@ struct GlanceView: View {
             .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 46)
             .contentShape(Rectangle())
         }
-        .buttonStyle(PressableStyle())
+        .buttonStyle(PageTapStyle())
     }
 }
 
@@ -143,58 +142,63 @@ struct PageOrderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var items: [PageConfig] = []
-    @State private var scroll: Double = 0
+    @State private var scroll: CGFloat = 0
     @State private var active: String?
-    @State private var finger: CGFloat = 0
+    @State private var finger: CGFloat?
     @State private var liftedAt: CGFloat?
     @State private var moved = false
     @State private var grab: CGFloat = 0
-    @State private var startScroll: Double?
     @State private var press: Task<Void, Never>?
+    @State private var glide: Task<Void, Never>?
     @State private var isScrolling = false
     @FocusState private var focused: Bool
     @GestureState private var touching = false
-    private var crown: Binding<Double> {
-        Binding(get: { scroll }, set: { next in
-            if startScroll == nil && active == nil { scroll = next }
+    private var row: CGFloat { max(35, 32 * CGFloat(layout.resolvedFontScale)) }
+
+    // 表冠读写连续的行数，手指和浮起的卡片仍使用同一个视口内的点数。
+    private func crown(limit: CGFloat) -> Binding<Double> {
+        Binding(get: { Double(scroll / row) }, set: { next in
+            guard finger == nil, next.isFinite else { return }
+            stopGlide()
+            scroll = min(limit, max(0, CGFloat(next) * row))
         })
     }
-    private var row: CGFloat { max(35, 32 * CGFloat(layout.resolvedFontScale)) }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 3) {
-                Text(active == nil ? "首页固定 · 长按拖动排序" : "松手放下，再点完成")
-                    .font(layout.font(11)).foregroundStyle(.secondary)
-                GeometryReader { bounds in
-                    let height = bounds.size.height
-                    let limit = Double(max(0, row * CGFloat(items.count) - height))
-                    ZStack(alignment: .top) {
-                        ForEach(Array(items.enumerated()), id: \.element.id) { i, page in
-                            let lifted = active == page.id
-                            card(page, lifted)
-                                .offset(y: lifted ? finger - grab : CGFloat(i) * row - CGFloat(scroll))
-                                .zIndex(lifted ? 1 : 0)
-                                .accessibilityAdjustableAction { direction in
-                                    move(page.id, to: i + (direction == .increment ? 1 : -1))
-                                }
-                        }
+            GeometryReader { bounds in
+                let height = bounds.size.height
+                let limit = max(0, row * CGFloat(items.count) - height)
+                ZStack(alignment: .top) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, page in
+                        let lifted = active == page.id
+                        card(page, index: i, lifted: lifted)
+                            .offset(y: lifted ? liftedTop : CGFloat(i) * row - scroll)
+                            .zIndex(lifted ? 1 : 0)
                     }
-                    .frame(width: bounds.size.width, height: height, alignment: .top)
-                    .contentShape(Rectangle()).clipped()
-                    .gesture(sortGesture(limit: limit))
-                    .focusable(true).focused($focused)
-                    .digitalCrownRotation(crown, from: 0, through: max(1, limit), by: 10,
-                                          sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: false)
-                    .task(id: active) {
-                        while active != nil && !Task.isCancelled {
-                            let delta: Double = finger < 24 ? -3 : (finger > height - 24 ? 3 : 0)
-                            if moved && delta != 0 {
-                                scroll = min(limit, max(0, scroll + delta))
-                                follow()
-                            }
-                            do { try await Task.sleep(for: .milliseconds(32)) } catch { return }
+                }
+                .frame(width: bounds.size.width, height: height, alignment: .top)
+                .contentShape(Rectangle()).clipped()
+                .gesture(sortGesture(limit: limit))
+                .focusable(true).focused($focused)
+                .digitalCrownRotation(crown(limit: limit), from: 0, through: max(0.01, Double(limit / row)),
+                                      sensitivity: .high, isContinuous: false, isHapticFeedbackEnabled: false)
+                .onChange(of: limit) { _, maximum in
+                    stopGlide()
+                    scroll = min(scroll, maximum)
+                }
+                .task(id: moved ? limit : nil) {
+                    // 越靠近边缘滚得越快，卡片保持在手指下方。
+                    let edge = min(row, height * 0.2)
+                    while moved, let finger, edge > 0, !Task.isCancelled {
+                        let speed = min(1, max(0, (finger - height + edge) / edge))
+                                  - min(1, max(0, (edge - finger) / edge))
+                        let next = min(limit, max(0, scroll + speed * row * 0.075))
+                        if next != scroll {
+                            scroll = next
+                            follow()
                         }
+                        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
                     }
                 }
             }
@@ -212,69 +216,121 @@ struct PageOrderView: View {
             }
         }
         .onAppear {
-            items = store.orderedPages.filter { $0.type != "glance" && $0.id != "rail-ticket" }
+            if items.isEmpty { items = store.orderedPages.filter { $0.type != "glance" } }
             focused = true
         }
-        .onChange(of: touching) { _, down in if !down { finish() } }
-        .onDisappear { finish() }
+        .onChange(of: touching) { _, down in if !down && finger != nil { finish() } }
+        .onDisappear { stopGlide(); finish() }
     }
 
-    private func card(_ page: PageConfig, _ lifted: Bool) -> some View {
-        HStack(spacing: 7) {
+    @ViewBuilder
+    private func card(_ page: PageConfig, index: Int, lifted: Bool) -> some View {
+        let locked = page.id == "rail-ticket"
+        let label = HStack(spacing: 7) {
             Image(systemName: page.symbolName).frame(width: 18).foregroundStyle(.mint)
             Text(page.title).font(layout.font(13, .medium)).lineLimit(1).minimumScaleFactor(0.78)
             Spacer(minLength: 0)
-            Image(systemName: "line.3.horizontal").font(layout.font(12)).foregroundStyle(.secondary)
+            Image(systemName: locked ? "lock.fill" : "line.3.horizontal")
+                .font(layout.font(12)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 9)
         .frame(height: row - 3)
         .background(lifted ? Color.indigo : Color(white: 0.14), in: RoundedRectangle(cornerRadius: layout.radius(13)))
         .padding(.horizontal, lifted ? 0 : 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(page.title))
+        if locked {
+            label.accessibilityValue("固定首页")
+        } else {
+            label.accessibilityAdjustableAction { direction in
+                move(page.id, to: CGFloat(index + (direction == .increment ? 1 : -1)))
+            }
+        }
     }
 
-    private func sortGesture(limit: Double) -> some Gesture {
+    private func sortGesture(limit: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 0)
             .updating($touching) { _, down, _ in down = true }
             .onChanged { value in
-                finger = value.location.y
-                if startScroll == nil {
-                    startScroll = scroll
-                    let y = value.startLocation.y + CGFloat(scroll)
-                    let i = Int(floor(y / row))
-                    guard items.indices.contains(i) else { return }
-                    grab = y - CGFloat(i) * row
-                    let id = items[i].id
-                    press = Task { @MainActor in
-                        do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
-                        guard !Task.isCancelled, startScroll != nil, !isScrolling else { return }
-                        liftedAt = finger
-                        active = id
-                        WKInterfaceDevice.current().play(.click)
-                    }
+                let previous = finger
+                let y = value.location.y
+                finger = y
+                if previous == nil {
+                    // 按停惯性的这一指只负责滚动，不会意外提起滑过的卡片。
+                    isScrolling = glide != nil
+                    stopGlide()
+                    if !isScrolling { scheduleLift(at: value.startLocation.y) }
                 }
                 if active != nil {
-                    if let liftedAt, abs(finger - liftedAt) >= 5 { moved = true }
+                    if let liftedAt, abs(y - liftedAt) >= 5 { moved = true }
                     if moved { follow() }
-                }
-                else if isScrolling || abs(value.translation.height) > 6 {
+                } else if isScrolling || abs(value.translation.height) >= 3 || abs(value.translation.width) >= 6 {
                     press?.cancel()
+                    let lastY = isScrolling ? (previous ?? value.startLocation.y) : value.startLocation.y
                     isScrolling = true
-                    scroll = min(limit, max(0, (startScroll ?? scroll) - Double(value.translation.height)))
+                    scroll = min(limit, max(0, scroll + lastY - y))
                 }
             }
-            .onEnded { _ in finish() }
+            .onEnded { value in
+                if isScrolling && abs(value.translation.height) >= 3 {
+                    coast(value.translation.height - value.predictedEndTranslation.height, limit: limit)
+                }
+                finish()
+            }
+    }
+
+    private func scheduleLift(at y: CGFloat) {
+        let i = Int(floor((y + scroll) / row))
+        guard items.indices.contains(i), items[i].id != "rail-ticket" else { return }
+        let id = items[i].id
+        press = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard !Task.isCancelled, let finger, !isScrolling else { return }
+            grab = finger + scroll - CGFloat(i) * row
+            liftedAt = finger
+            active = id
+            WKInterfaceDevice.current().play(.click)
+        }
+    }
+
+    private func stopGlide() {
+        glide?.cancel()
+        glide = nil
+    }
+
+    private func coast(_ remaining: CGFloat, limit: CGFloat) {
+        guard !reduceMotion, remaining.isFinite else { return }
+        let start = scroll
+        let travel = min(2 * row, max(-2 * row, remaining * 0.4))
+        let end = min(limit, max(0, start + travel))
+        guard abs(end - start) > 1 else { return }
+        // 逐帧更新真实偏移量，手指按停时可以直接从当前帧接手。
+        glide = Task { @MainActor in
+            for frame in 1...12 {
+                do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                guard !Task.isCancelled else { return }
+                let left = 1 - CGFloat(frame) / 12
+                scroll = end + (start - end) * left * left
+            }
+            glide = nil
+        }
+    }
+
+    private var liftedTop: CGFloat {
+        min(row * CGFloat(items.count - 1) - scroll, max(row - scroll, (finger ?? 0) - grab))
     }
 
     private func follow() {
         guard let active else { return }
-        let y = finger - grab + CGFloat(scroll)
-        move(active, to: Int((y / row).rounded()))
+        move(active, to: (liftedTop + scroll) / row)
     }
 
-    private func move(_ id: String, to candidate: Int) {
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
-        let target = min(items.count - 1, max(0, candidate))
-        guard i != target else { return }
+    private func move(_ id: String, to position: CGFloat) {
+        // 首页不参与重排。跨过半行后再多走一点，避免交界处轻微抖动反复换位。
+        guard id != "rail-ticket", let i = items.firstIndex(where: { $0.id == id }),
+              abs(position - CGFloat(i)) > 0.58 else { return }
+        let target = min(items.count - 1, max(1, Int(position.rounded())))
+        guard target != i else { return }
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.13)) {
             let page = items.remove(at: i)
             items.insert(page, at: target)
@@ -288,7 +344,7 @@ struct PageOrderView: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.23, dampingFraction: 0.93)) { active = nil }
         liftedAt = nil
         moved = false
-        startScroll = nil
+        finger = nil
         isScrolling = false
     }
 }

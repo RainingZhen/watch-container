@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Ensure XcodeGen is available
         run: command -v xcodegen || brew install xcodegen
-      - name: Boot a 45 mm watch, install and capture ten pages, five interaction states and a live countdown
+      - name: Capture pages, interactions, live countdown and launcher artwork on a 45 mm watch
         run: bash .github/scripts/watch-preview.sh
       - name: Upload watch screenshots and diagnostics
         if: always()
@@ -36,7 +36,7 @@ jobs:
           "$RUNNER_TEMP/clock-checks"
           swiftc -parse-as-library WatchApp/Paging.swift Tests/PagingTests.swift -o "$RUNNER_TEMP/paging-checks"
           "$RUNNER_TEMP/paging-checks"
-          swiftc -D STORE_CHECKS -parse-as-library Shared/*.swift Tests/StoreChecks.swift -o "$RUNNER_TEMP/store-checks"
+          swiftc -D STORE_CHECKS -parse-as-library Shared/*.swift Tests/StoreChecks.swift Tests/Private*Tests.swift -o "$RUNNER_TEMP/store-checks"
           "$RUNNER_TEMP/store-checks" modules.json
       - name: Generate Xcode project
         run: |
@@ -53,6 +53,8 @@ jobs:
           app=build/Build/Products/Release-iphoneos/WatchContainer.app
           watch="$app/Watch/WatchContainerWatch.app"
           widget="$watch/PlugIns/WatchWidget.appex"
+          test -s "$widget/Assets.car"
+          test -s "$widget/icon-1024.png"
           build_number=$(ruby -ryaml -e 'puts YAML.load_file("project.yml").dig("settings", "base", "CURRENT_PROJECT_VERSION")')
           for bundle in "$app" "$watch" "$widget"; do
             test "$(plutil -extract CFBundleDisplayName raw "$bundle/Info.plist")" = Assistant

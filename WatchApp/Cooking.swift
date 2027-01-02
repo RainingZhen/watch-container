@@ -63,7 +63,7 @@ struct CookingPreview: View {
                                        center: UnitPoint(x: 0.52, y: 0.4), startRadius: 4, endRadius: 145))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PageTapStyle())
         .accessibilityHint("点按从第一步开始")
     }
 }
@@ -121,7 +121,6 @@ struct CookingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var crownFocused: Bool
     @State private var index = 0
-    @State private var nextInput: TimeInterval = 0
     let page: PageConfig
 
     private var steps: [CookStep] { page.steps ?? [] }
@@ -129,9 +128,9 @@ struct CookingView: View {
 
     private var detent: Binding<Double> {
         Binding(get: { Double(index) }, set: { value in
-            guard crownFocused, scenePhase == .active,
-                  ProcessInfo.processInfo.systemUptime >= nextInput else { return }
-            move(to: WatchPaging.step(from: index, to: value, count: steps.count))
+            guard crownFocused, scenePhase == .active, steps.count > 1,
+                  let target = WatchPaging.detent(value, in: 0...(steps.count - 1)) else { return }
+            move(to: target)
         })
     }
 
@@ -220,14 +219,11 @@ struct CookingView: View {
     }
 
     private func acquireCrown() {
-        // 忽略打开详情或从通知权限弹窗回来时尚未结束的转动。
-        nextInput = ProcessInfo.processInfo.systemUptime + 0.25
         crownFocused = steps.count > 1
     }
 
     private func move(to target: Int) {
         guard steps.indices.contains(target), target != index else { return }
-        nextInput = ProcessInfo.processInfo.systemUptime + 0.12
         index = target
         WKInterfaceDevice.current().play(.click)
     }

@@ -51,7 +51,7 @@ struct CountdownView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(PressableStyle())
+                    .buttonStyle(PageTapStyle())
                     .disabled(busy)
                 } else {
                     countdown(clock)

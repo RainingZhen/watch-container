@@ -101,7 +101,52 @@ struct StoreChecks {
         precondition(store.config.pages[parcelIndex].parcelCode == "sample-A")
 
         try await checkOutbox(store)
+        try await PrivateRemoteTests.run()
+        try PrivateDocumentTests.run()
+        try checkPrivateState()
         print("Configuration, ordering, daily state, tasks, parcels and offline outbox checks passed")
+    }
+
+    @MainActor
+    private static func checkPrivateState() throws {
+        defer { try? FileManager.default.removeItem(at: PrivateCache.url) }
+        let defaults = SharedStorage.defaults
+        let item = ParcelItem(id: "caseA", product: "test", location: "counter", code: "0012")
+        LocalState.setPickedUp(true, item: item)
+        precondition(LocalState.pendingChanges.isEmpty && LocalState.isPickedUp(item))
+        var next = item
+        next.code = "0013"
+        precondition(!LocalState.isPickedUp(next))
+        precondition(ParcelList.grouped([item, next]).count == 1)
+        defaults.set(true, forKey: "personalSyncEnabled")
+        LocalState.setPickedUp(false, item: item)
+        let sent = LocalState.pendingChanges
+        precondition(sent.count == 1 && !sent[0].done)
+        let body = try WatchState.merging(sent, with: nil)
+        let json = String(decoding: body, as: UTF8.self)
+        precondition(!json.contains("0012") && !json.contains("counter"))
+        LocalState.setPickedUp(true, item: item)
+        LocalState.acknowledge(sent)
+        precondition(LocalState.pendingChanges.count == 1 && LocalState.pendingChanges[0].done)
+        let newBody = try WatchState.merging(LocalState.pendingChanges, with: body)
+        let decoded = try JSONDecoder().decode(WatchState.self, from: newBody)
+        precondition(decoded.entries.count == 1 && decoded.entries[0].done)
+        LocalState.acknowledge(LocalState.pendingChanges)
+        precondition(LocalState.pendingChanges.isEmpty)
+        let names = PrivateDocuments.paths
+        var files = Dictionary(uniqueKeysWithValues: names.map { ($0, Data("{}".utf8)) })
+        files["parcels.json"] = try JSONEncoder().encode(["parcels": [item]])
+        let hashes = Dictionary(uniqueKeysWithValues: names.map { ($0, "hash") })
+        let incoming = PrivateDelta(repoID: 7, hashes: hashes, changed: files)
+        let cache = try PrivateCache(delta: incoming, previous: nil)
+        try cache.save()
+        let restored = try PrivateCache.load()
+        precondition(restored?.files == files)
+        precondition(SharedStorage.currentConfig().page(type: "parcel")?.parcels == [item])
+        precondition(SharedStorage.baseConfig().page(type: "parcel")?.parcels == nil)
+        let empty = PrivateDelta(repoID: 7, hashes: [:], changed: [:])
+        precondition((try? PrivateCache(delta: empty, previous: restored)) == nil)
+        print("Private sync, retained cache, parcels and upload acknowledgement checks passed")
     }
 
     @MainActor

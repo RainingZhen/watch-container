@@ -59,7 +59,7 @@ struct TodoPreview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PageTapStyle())
         .accessibilityHint("点按打开待办列表")
         .padding(.top, 12)
         .padding(.horizontal, 8)

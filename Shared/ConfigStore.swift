@@ -61,6 +61,12 @@ enum SharedStorage {
     }
 
     static func currentConfig() -> AppConfig {
+        let base = baseConfig()
+        guard let cache = try? PrivateCache.load() else { return base }
+        return (try? PrivateDocuments.applying(cache.files, to: base)) ?? base
+    }
+
+    static func baseConfig() -> AppConfig {
         var bundled = SampleData.config
         guard let saved = loadCachedConfig() else { return bundled }
         // 自定义来源单独管理版本。默认源才跟随内置版本升级。
@@ -99,6 +105,7 @@ enum LocalState {
 
     static func setChecked(_ checked: Bool, pageId: String, itemId: String) {
         defaults.set(checked, forKey: "check.\(pageId).\(itemId)")
+        recordSyncChange(kind: "todo", pageID: pageId, itemID: itemId, done: checked)
         reloadWidgets()
     }
 
@@ -121,6 +128,7 @@ enum LocalState {
         let key = "daily.\(page.id).\(itemId)"
         if checked { defaults.set(date, forKey: key) }
         else { defaults.removeObject(forKey: key) }
+        recordSyncChange(kind: "skincare", pageID: page.id, itemID: itemId, done: checked)
         reloadWidgets()
     }
 
@@ -144,6 +152,7 @@ enum LocalState {
 
     static func setDeleted(_ deleted: Bool, pageId: String, itemId: String) {
         defaults.set(deleted, forKey: "deleted.\(pageId).\(itemId)")
+        recordSyncChange(kind: "hidden", pageID: pageId, itemID: itemId, done: deleted)
         reloadWidgets()
     }
 
@@ -228,7 +237,11 @@ final class ConfigStore: ObservableObject {
         didSet { preferences.set(updateMode.rawValue, forKey: "updateMode") }
     }
     @Published var githubToken: String {
-        didSet { preferences.set(githubToken, forKey: "githubToken") }
+        didSet {
+            if WatchSecrets.save(githubToken, account: "outbox") {
+                preferences.removeObject(forKey: "githubToken")
+            } else { statusText = "发件箱令牌未保存" }
+        }
     }
     /// 发件目标由用户在表上指定。在线配置没有设置发件目标的权限。
     @Published var privateRepo: String {
@@ -237,6 +250,9 @@ final class ConfigStore: ObservableObject {
 
     private let preferences: UserDefaults
     private var activeRequest: UUID?
+    @Published private(set) var syncConnected: Bool
+    @Published private(set) var syncStatus = ""
+    private var lastCheck: Date?
 
     init(preferences: UserDefaults = .standard) {
         self.preferences = preferences
@@ -244,13 +260,99 @@ final class ConfigStore: ObservableObject {
         self.configURLString = source
         self.updateMode =
             UpdateMode(rawValue: preferences.string(forKey: "updateMode") ?? "") ?? .hybrid
-        self.githubToken = preferences.string(forKey: "githubToken") ?? ""
+        let old = preferences.string(forKey: "githubToken") ?? ""
+        let outbox = WatchSecrets.load("outbox") ?? old
+        self.githubToken = outbox
+        if !old.isEmpty, WatchSecrets.save(outbox, account: "outbox") {
+            preferences.removeObject(forKey: "githubToken")
+        }
+        self.syncConnected = SharedStorage.defaults.bool(forKey: "personalSyncEnabled")
         self.privateRepo = preferences.string(forKey: "privateRepo") ?? ""
         SharedStorage.noteLegacySource(custom: source != Self.defaultConfigURL)
         self.config = SharedStorage.currentConfig()
     }
 
     var hasPendingUpdate: Bool { pendingConfig != nil }
+
+    // 与发件箱、公开配置隔离。服务地址不接受远程配置覆盖。
+    static let syncRepository = "RainingZhen/assistant-data"
+
+    private static func syncError(_ error: Error) -> String {
+        if let message = (error as? LocalizedError)?.errorDescription { return message }
+        return "个人同步未完成，保留缓存"
+    }
+
+    func connectSync(_ input: String) async {
+        guard !isChecking else { return }
+        let token = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { syncStatus = "请填写专用令牌"; return }
+        let id = UUID()
+        activeRequest = id
+        isChecking = true
+        syncStatus = "正在验证私库…"
+        defer {
+            if activeRequest == id {
+                activeRequest = nil
+                isChecking = false
+                statusText = syncStatus
+            }
+        }
+        do {
+            try await syncPrivate(token: token, id: id, connecting: true)
+        } catch {
+            if activeRequest == id { syncStatus = Self.syncError(error) }
+        }
+    }
+
+    func disconnectSync() {
+        guard !isChecking else { return }
+        guard WatchSecrets.save("", account: "sync") else {
+            syncStatus = "无法移除钥匙串中的令牌"
+            return
+        }
+        syncConnected = false
+        SharedStorage.defaults.set(false, forKey: "personalSyncEnabled")
+        syncStatus = "同步已关闭，本地记录保留"
+        statusText = syncStatus
+    }
+
+    private func syncPrivate(token: String, id: UUID, connecting: Bool = false) async throws {
+        let previous = try PrivateCache.load()
+        let remote = PrivateRemote(repo: Self.syncRepository, token: token)
+        let delta = try await remote.fetch(known: previous?.hashes ?? [:],
+                                           paths: PrivateDocuments.paths.union([WatchState.path]),
+                                           pinnedID: previous?.repoID)
+        guard activeRequest == id else { return }
+        try Task.checkCancellation()
+        let cache = try PrivateCache(delta: delta, previous: previous)
+        let merged = try PrivateDocuments.applying(cache.files, to: SharedStorage.baseConfig())
+        let order = try PrivateDocuments.pageOrder(cache.files)
+        let oldOrder = try PrivateDocuments.pageOrder(previous?.files ?? [:])
+        let count = PrivateDocuments.paths.filter { previous?.hashes[$0] != delta.hashes[$0] }.count
+        if connecting && !WatchSecrets.save(token, account: "sync") {
+            syncStatus = "钥匙串保存失败，请重新连接"
+            return
+        }
+        if previous?.hashes != delta.hashes { try cache.save() }
+        if connecting {
+            SharedStorage.defaults.set(true, forKey: "personalSyncEnabled")
+            syncConnected = true
+        }
+        if count > 0 || connecting {
+            config = merged
+            if let order, order != oldOrder { savePageOrder(order) }
+            LocalState.reloadWidgets()
+        }
+        syncStatus = connecting ? "已连接私人仓库" : (count > 0 ? "已更新 \(count) 项" : "个人数据已是最新")
+        let pending = LocalState.pendingChanges
+        if !pending.isEmpty {
+            let data = try WatchState.merging(pending, with: cache.files[WatchState.path])
+            try await remote.putState(data, expectedSHA: cache.hashes[WatchState.path], pinnedID: cache.repoID)
+            guard activeRequest == id else { return }
+            LocalState.acknowledge(pending)
+            syncStatus = "已同步 \(pending.count) 项操作"
+        }
+    }
 
     /// 负一屏和首页固定，其余按本机顺序排列。新增页保持配置中的相对顺序。
     var orderedPages: [PageConfig] {
@@ -269,14 +371,12 @@ final class ConfigStore: ObservableObject {
         objectWillChange.send()
     }
 
-    /// 旧请求即使在切换地址后才返回，也不可覆盖新来源的状态或缓存。
-    func checkForUpdate(manual: Bool) async {
+    /// 在线布局和私有内容独立检查。快速切回应用时复用刚完成的结果。
+    func checkForUpdate(manual: Bool, stateOnly: Bool = false) async {
         guard !isChecking else { return }
-        guard let url = URL(string: configURLString),
-              url.scheme?.lowercased() == "https", url.host != nil else {
-            statusText = "配置地址无效，请检查 HTTPS 地址"
-            return
-        }
+        if stateOnly && (!syncConnected || LocalState.pendingChanges.isEmpty) { return }
+        if !stateOnly, !manual, let lastCheck, Date().timeIntervalSince(lastCheck) < 30,
+           LocalState.pendingChanges.isEmpty { return }
         let id = UUID()
         activeRequest = id
         isChecking = true
@@ -285,6 +385,44 @@ final class ConfigStore: ObservableObject {
                 activeRequest = nil
                 isChecking = false
             }
+        }
+        let prior = config.version
+        if !stateOnly { statusText = "正在更新…" }
+        if syncConnected {
+            guard let token = WatchSecrets.load("sync") else {
+                statusText = "请解锁或重新连接私库"
+                syncStatus = statusText
+                return
+            }
+            do {
+                try await syncPrivate(token: token, id: id)
+            } catch {
+                guard activeRequest == id else { return }
+                syncStatus = Self.syncError(error)
+                statusText = syncStatus
+                if !stateOnly && !Task.isCancelled {
+                    await checkPublic(id: id, manual: manual)
+                    if activeRequest == id { statusText = syncStatus }
+                }
+                return
+            }
+        }
+        guard !stateOnly, activeRequest == id, !Task.isCancelled else { return }
+        await checkPublic(id: id, manual: manual)
+        guard activeRequest == id, !Task.isCancelled else { return }
+        lastCheck = Date()
+        if hasPendingUpdate { statusText = "配置待确认 · 请进设置" }
+        else if syncConnected, config.version == prior,
+                statusText == "正在更新…" || statusText == "配置已是最新" || statusText.hasPrefix("线上版本较旧") {
+            statusText = syncStatus
+        } else if statusText == "正在更新…" { statusText = "已是最新" }
+    }
+
+    private func checkPublic(id: UUID, manual: Bool) async {
+        guard let url = URL(string: configURLString),
+              url.scheme?.lowercased() == "https", url.host != nil else {
+            statusText = "配置地址无效，请检查 HTTPS 地址"
+            return
         }
         do {
             var request = URLRequest(url: url)
@@ -331,14 +469,16 @@ final class ConfigStore: ObservableObject {
             statusText = "无需更新"
             return false
         }
-        pending.keepLocalParcels(from: config)
+        pending.keepLocalParcels(from: SharedStorage.baseConfig())
+        let combined: AppConfig
         do {
+            combined = try PrivateDocuments.applying(PrivateCache.load()?.files ?? [:], to: pending)
             try SharedStorage.saveCachedConfig(pending, custom: configURLString != Self.defaultConfigURL)
         } catch {
             statusText = "无法保存，仍在用 v\(config.version)"
             return false
         }
-        config = pending
+        config = combined
         pendingConfig = nil
         statusText = "已更新到 v\(pending.version)"
         LocalState.reloadWidgets()
